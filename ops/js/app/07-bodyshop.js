@@ -3214,7 +3214,7 @@ function _bsmMRenderSheet() {
   w.innerHTML = `<div class="bsmm-dim" onclick="bsmMClose()"></div>
     <div class="bsmm-sheet">
       <div class="bsmm-simg" id="bsmm-simg" style="--g:${_bsmMGrad(j.plate)};${src ? `background-image:url('${src}');background-position:${_bshopFocusCss(j)}` : ''}">
-        ${src ? '' : `<svg class="bsmm-car"><use href="#bsmm-car"/></svg>`}
+        ${src ? '' : `<svg class="bsmm-car"><use href="#bsmm-car"/></svg><button type="button" onclick="event.stopPropagation();bsmAddPhoto('${id}')" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;background:#0ea5e9;color:#fff;border:none;border-radius:999px;padding:11px 20px;font-family:Heebo,sans-serif;font-size:15px;font-weight:900;box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer;white-space:nowrap">📷 הוסף תמונה</button>`}
         <span class="bsmm-grab"></span><span class="bsmm-x" onclick="bsmMClose()">✕</span>
         <span class="bsmm-dp">${dayPill}</span>
         <div class="bsmm-sb"><div><span class="bsmm-plate lg" onclick="bsmCopyPlate('${esc(j.plate)}')" title="לחץ להעתקה">${esc(j.plate || '')}</span>
