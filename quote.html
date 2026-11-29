@@ -471,41 +471,25 @@ function feeKal(loan){ return loan<=100000 ? 345 : Math.round(345+loan*0.01); }
 function feeYasir(loan){ return Math.round(loan*0.015+400); }
 
 function renderFinanceCards(loan) {
-  var y = currentCarYear;
-  var PRIME = 5.5;
-  var tracks;
-  if (y >= 2024 || !y) {
-    var maxYasir = loan > 400000 ? 120 : 100;
-    tracks = [
-      {company:'כאל', track:'צמוד מדד', rate:4.2, rateStr:'4.2%', fee:'kal', maxN:100},
-      {company:'כאל', track:'פריים+1.6%', rate:PRIME+1.6, rateStr:(PRIME+1.6).toFixed(1)+'%', fee:'kal', maxN:100},
-      {company:'מימון ישיר', track:'ריבית קבועה', rate:7.0, rateStr:'7%', fee:'yasir', maxN:120},
-      {company:'מימון ישיר', track:'ריבית קבועה', rate:9.0, rateStr:'9%', fee:'yasir', maxN:120}
-    ];
-  } else {
-    var maxKal = KAL_MAX[y] || 12;
-    var maxYasirU = YASIR_MAX[y] || 12;
-    tracks = [
-      {company:'כאל', track:'צמוד מדד', rate:5.8, rateStr:'5.8%', fee:'kal', maxN:maxKal},
-      {company:'מימון ישיר', track:'ריבית קבועה', rate:9.0, rateStr:'9%', fee:'yasir', maxN:maxYasirU}
-    ];
-  }
+  var tracks = [
+    {track:'4.2% · בלון', rate:4.2, balloon:true, maxN:72, fee:'kal'},
+    {track:'4.2% · 100 תשלומים', rate:4.2, balloon:false, maxN:100, fee:'kal'}
+  ];
 
   var results = tracks.map(function(t) {
-    var monthly = pmt(loan, t.rate, t.maxN);
-    var fee = t.fee === 'kal' ? feeKal(loan) : feeYasir(loan);
-    var interest = Math.round(monthly - loan / t.maxN);
+    var effectiveLoan = t.balloon ? loan * 0.7 : loan;
+    var monthly = pmt(effectiveLoan, t.rate, t.maxN);
+    var fee = feeKal(loan);
+    var interest = Math.round(monthly - effectiveLoan / t.maxN);
     return {t:t, monthly:monthly, fee:fee, interest:interest};
   });
-  results.sort(function(a,b){ return a.monthly - b.monthly; });
   var minM = results[0].monthly;
 
   var html = '<div class="fcards">';
   results.forEach(function(r) {
-    var cls = r.t.fee === 'kal' ? 'kal' : 'yasir';
     var best = r.monthly === minM ? ' best' : '';
-    html += '<div class="fcard ' + cls + best + '">';
-    html += '<div class="fcard-top">' + r.t.company + ' · ' + r.t.track + ' ' + r.t.rateStr + ' · ' + r.t.maxN + ' תשלומים</div>';
+    html += '<div class="fcard kal' + best + '">';
+    html += '<div class="fcard-top">' + r.t.track + '</div>';
     html += '<div class="fcard-body">';
     html += '<div class="fcard-info">';
     html += '<div><span>עלות ריבית: </span><span class="fcard-val">₪ ' + r.interest.toLocaleString('he-IL') + '/חודש</span></div>';
