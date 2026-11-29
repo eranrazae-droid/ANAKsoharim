@@ -282,6 +282,7 @@ body{font-family:'Heebo',sans-serif;background:#f0f4fa;color:#0d1f3c;min-height:
     <button class="btn btn-wa" onclick="shareWA()">📲 שלח ב-WhatsApp</button>
     <button class="btn btn-finance" onclick="openFinance()">🚀 התקדם לעסקה</button>
     <button class="btn btn-print" onclick="printQuote()">🖨️ הדפסה</button>
+    <button class="btn btn-print" onclick="exportPdf()" style="background:#1a3260;color:#fff;border:none">📄 PDF</button>
   </div>
   <div id="autosave-indicator" style="font-size:11px;color:#16a34a;text-align:center;min-height:16px;margin-top:4px"></div>
 
@@ -548,6 +549,137 @@ function shareWA() {
 
 function openFinance() {
   window.open('finance.html?loan=' + Math.round(currentFinanceAmt), '_blank');
+}
+
+function exportPdf() {
+  var rep      = document.getElementById('sales-rep').value || '';
+  var fRep     = document.getElementById('finance-rep').value || '';
+  var cust     = document.getElementById('customer-name').value || '';
+  var phone    = document.getElementById('customer-phone').value || '';
+  var newCar   = document.getElementById('new-car-name').value || '';
+  var newPlate = document.getElementById('new-car-plate').value || '';
+  var newPrice = parseNumInput(document.getElementById('new-price').value);
+  var listP    = parseNumInput(document.getElementById('new-list-price').value);
+  var tradeIn  = parseNumInput(document.getElementById('trade-in').value);
+  var oldLoan  = parseNumInput(document.getElementById('old-loan').value);
+  var oldCar   = document.getElementById('old-car-name').value || '';
+  var oldPlate = document.getElementById('old-car-plate').value || '';
+  var cash     = parseNumInput(document.getElementById('cash').value);
+  var ern      = document.getElementById('ern-input') ? document.getElementById('ern-input').value.trim() : '';
+  var finance  = currentFinanceAmt;
+  var monthly  = currentMonthly;
+  var n        = currentN;
+  var trackName = currentTrackName;
+  var interest = monthly && n ? Math.round(monthly - finance/n) : 0;
+  var diff     = newPrice - tradeIn;
+  var totalDeal = newPrice - tradeIn + oldLoan;
+  var today    = new Date().toLocaleDateString('he-IL');
+
+  function num(v){ return v ? Math.round(v).toLocaleString('he-IL') : ''; }
+  function row(label, val, cls) {
+    return '<div class="dr"><span class="dl">'+label+'</span><span class="dv'+(cls?' '+cls:'')+'">'+val+'</span></div>';
+  }
+  function secTitle(t) { return '<div class="st">'+t+'</div>'; }
+
+  var midHtml = '';
+  if (newCar || newPrice) {
+    midHtml += secTitle('רכב חדש');
+    if (newCar)   midHtml += row('דגם', newCar + (newPlate ? ' &nbsp;&middot;&nbsp; <small>'+newPlate+'</small>' : ''));
+    if (newPrice) midHtml += row('מחיר', '&#8362; '+num(newPrice), 'gold');
+    if (listP && listP !== newPrice) midHtml += row('מחירון', '&#8362; '+num(listP));
+  }
+  if (tradeIn) {
+    midHtml += '<div style="margin-top:16px">' + secTitle('טרייד אין') + '</div>';
+    if (oldCar)  midHtml += row('רכב ישן', oldCar + (oldPlate ? ' &nbsp;&middot;&nbsp; <small>'+oldPlate+'</small>' : ''));
+    midHtml += row('זיכוי', '&#8362; '+num(tradeIn), 'gold');
+    midHtml += row('הפרש', '&#8362; '+num(diff));
+    if (oldLoan) midHtml += row('חוב מימון ישן', '&#8362; '+num(oldLoan), 'red');
+  }
+  midHtml += '<div style="margin-top:16px">' + secTitle('עסקה') + '</div>';
+  var totalVal = oldLoan ? totalDeal : (tradeIn ? diff : newPrice);
+  midHtml += row('סה"כ עסקה', '&#8362; '+num(totalVal), 'big');
+  if (cash) midHtml += row('כסף מהלקוח', '&#8362; '+num(cash));
+  if (ern)  midHtml += row('ERN', ern);
+
+  var leftHtml = '';
+  if (finance) {
+    leftHtml += '<div class="fbox">'
+      + '<div class="flabel">סכום מימון</div>'
+      + '<div class="famt">&#8362; '+num(finance)+'</div>'
+      + (listP ? '<div class="fpct">'+Math.round(finance/listP*100)+'% ממחירון</div>' : '')
+      + '</div>';
+  }
+  if (monthly) {
+    leftHtml += '<div class="mbox">'
+      + '<div class="mlabel">החזר חודשי משוער</div>'
+      + '<div class="mamount"><sup>&#8362;</sup>'+Math.round(monthly).toLocaleString('he-IL')+'</div>'
+      + '<div class="mrow"><b>'+n+'</b> תשלומים</div>'
+      + (interest ? '<div class="mrow">עלות ריבית: <b>&#8362; '+Math.round(interest).toLocaleString('he-IL')+'/חודש</b></div>' : '')
+      + (trackName ? '<div class="mrate">'+trackName+'</div><div class="mratelabel">ריבית שנתית</div>' : '')
+      + '</div>';
+  }
+
+  var css = '*{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    + 'body{font-family:Arial,sans-serif;direction:rtl;background:#eef1f8;padding:20px;color:#0f1f3d}'
+    + '.page{max-width:860px;margin:0 auto}'
+    + '.top{background:#0f1f3d;border-radius:14px 14px 0 0;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}'
+    + '.top-title{font-size:22px;font-weight:900;color:#fff}'
+    + '.top-date{font-size:11px;color:#7a9ccf}'
+    + '.cols{display:grid;grid-template-columns:1fr 1.5fr 1fr;border-bottom:1px solid #d4dae8}'
+    + '.col{padding:18px 16px;background:#fff;border-left:1px solid #d4dae8}'
+    + '.col:last-child{border-left:none}'
+    + '.col-hdr{font-size:9px;font-weight:700;color:#6b7a99;letter-spacing:.14em;text-transform:uppercase;padding-bottom:10px;margin-bottom:14px;border-bottom:2px solid #0f1f3d}'
+    + '.col-r{background:#0f1f3d}'
+    + '.col-r .col-hdr{color:#7a9ccf;border-color:rgba(255,255,255,.12)}'
+    + '.prole{font-size:9px;font-weight:700;color:#7a9ccf;letter-spacing:.12em;text-transform:uppercase;margin-bottom:5px}'
+    + '.pname{font-size:16px;font-weight:800;color:#fff}'
+    + '.pphone{font-size:11px;color:#aec6e8;margin-top:2px}'
+    + '.pdiv{height:1px;background:rgba(255,255,255,.1);margin:14px 0}'
+    + '.st{font-size:9px;font-weight:700;color:#0f1f3d;letter-spacing:.1em;text-transform:uppercase;padding:4px 8px;background:#fdf6e0;border-radius:4px;display:inline-block;margin-bottom:8px}'
+    + '.dr{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid #eef1f8;gap:8px}'
+    + '.dr:last-child{border-bottom:none}'
+    + '.dl{font-size:11px;color:#6b7a99;font-weight:500;flex-shrink:0}'
+    + '.dv{font-size:13px;font-weight:700;color:#0f1f3d;text-align:left}'
+    + '.dv.gold{color:#c8991a;font-size:15px}'
+    + '.dv.big{color:#1a3260;font-size:16px}'
+    + '.dv.red{color:#b03020}'
+    + '.fbox{background:#fdf6e0;border-radius:10px;padding:14px;margin-bottom:14px}'
+    + '.flabel{font-size:9px;font-weight:700;color:#6b7a99;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}'
+    + '.famt{font-size:22px;font-weight:900;color:#1a3260}'
+    + '.fpct{font-size:11px;color:#6b7a99;margin-top:2px}'
+    + '.mbox{background:#1a3260;border-radius:10px;padding:16px 14px}'
+    + '.mlabel{font-size:9px;font-weight:700;color:#7a9ccf;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}'
+    + '.mamount{font-size:38px;font-weight:900;color:#fff;line-height:1}'
+    + '.mamount sup{font-size:16px;vertical-align:super;color:#c8991a}'
+    + '.mrow{font-size:11px;color:#7a9ccf;margin-top:5px;line-height:1.8}'
+    + '.mrow b{color:#aec6e8}'
+    + '.mrate{font-size:24px;font-weight:900;color:#c8991a;margin-top:12px}'
+    + '.mratelabel{font-size:10px;color:#7a9ccf}'
+    + '.footer{background:#fff;border-radius:0 0 14px 14px;padding:10px 20px;text-align:center;font-size:10px;color:#6b7a99;border-top:1px solid #d4dae8}'
+    + '@page{size:A4 landscape;margin:8mm}'
+    + '@media print{body{background:#fff;padding:0}}';
+
+  var html = '<!DOCTYPE html><html lang="he" dir="rtl"><head>'
+    + '<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<style>'+css+'</style></head><body>'
+    + '<div class="page">'
+    + '<div class="top"><span class="top-title">הצעת מחיר</span><span class="top-date">'+today+'</span></div>'
+    + '<div class="cols">'
+    + '<div class="col col-r"><div class="col-hdr">אנשים</div>'
+    + (rep  ? '<div><div class="prole">נציג מכירות</div><div class="pname">'+rep+'</div></div><div class="pdiv"></div>' : '')
+    + (fRep ? '<div><div class="prole">נציג מימון</div><div class="pname">'+fRep+'</div></div><div class="pdiv"></div>' : '')
+    + '<div><div class="prole">לקוח</div><div class="pname">'+(cust||'—')+'</div>'
+    + (phone ? '<div class="pphone">'+phone+'</div>' : '')+'</div></div>'
+    + '<div class="col"><div class="col-hdr">פרטי הצעה</div>'+midHtml+'</div>'
+    + '<div class="col"><div class="col-hdr">מימון</div>'+leftHtml+'</div>'
+    + '</div>'
+    + '<div class="footer">* הצעה זו אינה מהווה התחייבות. בכפוף לאישור הגורם המממן.</div>'
+    + '</div></body></html>';
+
+  var w = window.open('', '_blank');
+  w.document.write(html);
+  w.document.close();
+  setTimeout(function(){ w.print(); }, 700);
 }
 
 function printQuote() {
