@@ -1,4 +1,4 @@
-var CACHE = 'anak-sales-v141';
+var CACHE = 'anak-sales-v142';
 var FILES = [
   '/index.html',
   '/finance.html',
