@@ -370,7 +370,12 @@ function calc() {
   if (_keepOrder && _renderOrder) {
     results.sort(function(a,b){ return _renderOrder.indexOf(a.idx) - _renderOrder.indexOf(b.idx); });
   } else {
-    results.sort(function(a,b){ return a.monthly - b.monthly; });
+    results.sort(function(a,b){
+      var aKal = a.t.fee === 'kal' ? 0 : 1;
+      var bKal = b.t.fee === 'kal' ? 0 : 1;
+      if (aKal !== bKal) return aKal - bKal;
+      return a.monthly - b.monthly;
+    });
     _renderOrder = results.map(function(r){ return r.idx; });
   }
 
