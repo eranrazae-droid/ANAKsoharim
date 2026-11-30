@@ -13,6 +13,24 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      # שאר האתר (מכירות, מימון, הצעות מחיר) מנוהל בענף main. פרסום מהענף הזה
+      # לוקח משם את הגרסה העדכנית שלו, כדי לא להחזיר את הדפים האלה לגרסה ישנה.
+      # האפליקציה (ops/), firebase.json והפונקציות נשארים מהענף הזה.
+      - name: Take the rest of the site from main
+        if: github.ref == 'refs/heads/claude/charming-archimedes-nlfl58'
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin main
+          # רק קבצים ותיקיות; שמות עם רווחים נקראים בשלמותם
+          git ls-tree FETCH_HEAD | while IFS=$'\t' read -r meta p; do
+            case "$meta" in *" blob "*|*" tree "*) ;; *) continue;; esac
+            case "$p" in ops|firebase.json|functions|.github|design-preview) continue;; esac
+            rm -rf -- "./$p"
+            git checkout FETCH_HEAD -- "$p"
+          done
+          test -s ops/index.html
+          echo "site from main ($(git rev-parse --short FETCH_HEAD)), ops from $(git rev-parse --short HEAD)"
+
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
