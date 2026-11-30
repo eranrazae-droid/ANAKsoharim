@@ -1005,7 +1005,9 @@ function _washSavedListen() {
 function openWashSaved() {
   const mgr = currentUser?.role === 'manager';
   const box = document.getElementById('wash-saved-add');
-  if (box) box.style.display = mgr ? '' : 'none';   // הוספה רק למנהל
+  if (box) box.style.display = 'none';              // הטופס נפתח רק בלחיצה — הרשימה מקבלת את כל המקום
+  const tg = document.getElementById('wash-saved-addtoggle');
+  if (tg) tg.style.display = mgr ? '' : 'none';     // הוספה רק למנהל
   const q = document.getElementById('wash-saved-search');
   if (q) q.value = '';
   _washSavedListen();
@@ -1013,6 +1015,14 @@ function openWashSaved() {
   openModal('modal-wash-saved');
 }
 window.openWashSaved = openWashSaved;
+function washSavedToggleAdd() {
+  const box = document.getElementById('wash-saved-add');
+  if (!box) return;
+  const show = box.style.display === 'none';
+  box.style.display = show ? '' : 'none';
+  if (show) setTimeout(() => document.getElementById('ws-plate')?.focus(), 50);
+}
+window.washSavedToggleAdd = washSavedToggleAdd;
 
 function _washRenderSaved() {
   const box = document.getElementById('wash-saved-list');
@@ -1029,17 +1039,19 @@ function _washRenderSaved() {
       _washSaved.length ? 'לא נמצא רכב' : 'עדיין אין רכבים שמורים'}</div>`);
     return;
   }
-  put(rows.map(v => {
-    const desc = [v.maker, v.model, v.subModel, v.color, v.year].filter(Boolean).join(' ');
-    return `<div style="display:flex;align-items:center;gap:8px;border:2px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--card)">
-      <div onclick="washPickSaved('${esc(v.id)}')" style="flex:1;min-width:0;cursor:pointer">
-        <div style="font-weight:900;font-size:15px">${esc(v.plate || '')}${v.label ? ` <span style="font-size:12px;font-weight:800;color:var(--muted)">· ${esc(v.label)}</span>` : ''}</div>
-        ${desc ? `<div style="font-size:12.5px;font-weight:700;color:var(--muted)">${esc(desc)}</div>` : ''}
-      </div>
-      <button onclick="washPickSaved('${esc(v.id)}')" style="background:var(--dark);color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Heebo,sans-serif;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap">בחר</button>
-      ${mgr ? `<button onclick="washSavedDelete('${esc(v.id)}')" title="הסר מהרשימה" style="background:#ef4444;color:#fff;border:none;border-radius:9px;width:34px;height:34px;font-size:14px;cursor:pointer">🗑</button>` : ''}
+  /* כרטיסים בשתי עמודות (אחת בטלפון): השם/כינוי גדול, לוחית צהובה, והדגם מתחת.
+     כל הכרטיס לחיץ — אין כפתור "בחר" נפרד לחפש. סדר לפי הכינוי, ואחריהם רכבים בלי כינוי. */
+  const name = v => v.label || [v.maker, v.model].filter(Boolean).join(' ') || '';
+  const sorted = rows.slice().sort((a, b) => (!a.label - !b.label) || name(a).localeCompare(name(b), 'he') || String(a.plate).localeCompare(String(b.plate)));
+  put(`<div class="wsv-count">${rows.length === _washSaved.length ? `${rows.length} רכבים שמורים` : `נמצאו ${rows.length} מתוך ${_washSaved.length}`}</div><div class="wsv-grid">${sorted.map(v => {
+    const desc = [[v.maker, v.model, v.subModel].filter(Boolean).join(' '), v.color, v.year].filter(Boolean).join(' · ');
+    return `<div class="wsv" onclick="washPickSaved('${esc(v.id)}')">
+      <div class="wsv-top"><span class="wsv-plate">${esc(_washPlateFmt(v.plate))}</span>
+        ${mgr ? `<button class="wsv-del" onclick="event.stopPropagation();washSavedDelete('${esc(v.id)}')" title="הסר מהרשימה">🗑</button>` : ''}</div>
+      <div class="wsv-name">${typeof _brandIcon === 'function' ? _brandIcon(v.maker, 20) : ''} ${esc(name(v) || 'רכב')}</div>
+      ${desc ? `<div class="wsv-desc">${esc(desc)}</div>` : ''}
     </div>`;
-  }).join(''));
+  }).join('')}</div>`);
 }
 window._washRenderSaved = _washRenderSaved;
 
