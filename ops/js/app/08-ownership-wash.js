@@ -1329,10 +1329,11 @@ function _washPlateFmt(plate) {
 
 // מי מבצע את השטיפה — מקום אחד לשם ולכתובת
 const _WASH_VENDOR = { name: 'מאסטר קלין', addr: 'רוזנסקי 2, ראשון לציון' };
+const _WASH_YARD_ADDR = 'דוד רזיאל 4, ראשון לציון';   // המגרש — מוצג בפתק ליד "מאת"
 
 /* גוף הפתק — מקום אחד לנוסח. גם הדפסת פתק בודד וגם הדפסה של כמה
    בעמוד משתמשות בו, ולכן הנוסח זהה תמיד ולא יכול להתפצל. */
-function _washSheet(f) {
+function _washSheet(f, map) {
   // בהדפסה חוזרת מוצג התאריך שבו הפתק נוצר, לא תאריך ההדפסה
   const now = f.createdAt?.toDate ? f.createdAt.toDate() : new Date();
   const when = now.toLocaleDateString('he-IL') + ' · ' + now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
@@ -1342,11 +1343,11 @@ function _washSheet(f) {
   const spec = [f.maker, f.model, f.subModel, f.color, f.year].some(Boolean)
     ? cell('יצרן ודגם', makerModel) + cell('תת דגם', f.subModel) + cell('צבע', f.color) + cell('שנה', f.year)
     : (f.desc ? `<div class="wide"><span>רכב</span><b>${esc(f.desc)}</b></div>` : '');
-  return ` <div class="sheet">
+  return ` <div class="sheet${map ? ' has-map' : ''}">
   <div class="hd">
    <div class="ttl">פתק לשטיפה</div>
    <div class="pair">
-    <div class="side"><u>מאת</u><b>ענק הרכבים</b></div>
+    <div class="side"><u>מאת</u><b>ענק הרכבים</b><i>${esc(_WASH_YARD_ADDR)}</i></div>
     <div class="sep"></div>
     <div class="side"><u>לביצוע אצל</u><b>${esc(_WASH_VENDOR.name)}</b><i>${esc(_WASH_VENDOR.addr)}</i></div>
    </div>
@@ -1356,6 +1357,7 @@ function _washSheet(f) {
    <div class="plate">${esc(_washPlateFmt(f.plate))}</div>
    ${spec ? `<div class="spec">${spec}</div>` : ''}
    <div class="type"><span>סוג שטיפה</span><b>${esc(f.type)}</b></div>
+   ${map ? `<div class="route"><div class="rh"><span>🗺️ מסלול: המגרש ← השטיפה</span><small>${esc(map.km)} ק״מ · כ-${esc(map.min)} דק׳ נסיעה</small></div><img src="${map.src}" alt=""></div>` : ''}
    ${f.note ? `<div class="note"><i>הערה</i>${esc(f.note)}</div>` : ''}
    <div class="stamp"><i>חותמת ואישור ביצוע</i></div>
    <div class="foot"><span>הוציא: ${esc(f.createdBy || currentUser.name)}</span><span>${esc(when)}</span></div>
@@ -1363,7 +1365,86 @@ function _washSheet(f) {
  </div>`;
 }
 
-function washPrintNote(f, onDone) {
+/* ── מיני מפה בפתק: המסלול מהמגרש לשטיפה ────────────────────────────
+   נבנית במכשיר מאותם שירותי מפה של מודול האיסוף (אריחי OpenStreetMap
+   ומסלול נסיעה), נשמרת כתמונה במכשיר, ומהפעם השנייה מופיעה מיד.
+   בלי אינטרנט — הפתק יוצא בלי המפה ולא נתקע. */
+const _WR_FROM = { label: 'המגרש', street: 'דוד רזיאל 4', city: 'ראשון לציון', ll: [31.98828, 34.77027] };
+const _WR_TO   = { label: 'מאסטר קלין', street: 'רוזנסקי 2', city: 'ראשון לציון', ll: [31.98729, 34.76873], route: [31.98766, 34.76868] };   // route: הנקודה שממנה מחשבים את הנסיעה (כניסה מהכביש)
+const _wrPx = (lat, lon, z) => { const n = 256 * 2 ** z, r = lat * Math.PI / 180;
+  return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; };
+const _wrImg = src => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = src; });
+async function _washRouteMap(W, H) {
+  const a = _WR_FROM.route || _WR_FROM.ll, b = _WR_TO.route || _WR_TO.ll;   // נקודות קבועות — לא תלויות באיתור כתובת
+  const rt = await (await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`)).json();
+  let line = rt.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+  // המסלול נגמר בנקודה הראשונה שקרובה לעסק (60 מ׳) — בלי "זנב" שמסתובב בכבישים הסמוכים; משם קו מקווקו לעסק
+  { const t = _WR_TO.ll, m = p => Math.hypot((p[0] - t[0]) * 111000, (p[1] - t[1]) * 94500);
+    const i = line.findIndex(p => m(p) <= 60); if (i > 0) line = line.slice(0, i + 1); }
+  const km = (rt.routes[0].distance / 1000).toFixed(1), min = Math.max(1, Math.round(rt.routes[0].duration / 60));
+  /* המפה מסובבת כך שרחוב דוד רזיאל רץ לרוחב התמונה (הרחוב נוטה ~61° מהמזרח) */
+  const ANG = 60.9 * Math.PI / 180, cos = Math.cos(ANG), sin = Math.sin(ANG);
+  const rot = (x, y) => [x * cos - y * sin, x * sin + y * cos];
+  const S = 2, cw = W * S, ch = H * S, pad = 60;
+  let z = 18, ps, rp;
+  for (; z > 10; z--) {
+    ps = line.map(p => _wrPx(p[0], p[1], z)); rp = ps.map(q => rot(q[0], q[1]));
+    const xs = rp.map(p => p[0]), ys = rp.map(p => p[1]);
+    if (Math.max(...xs) - Math.min(...xs) <= cw / 2 - pad * 2 && Math.max(...ys) - Math.min(...ys) <= ch / 2 - pad * 2) break;
+  }
+  const xs = rp.map(p => p[0]), ys = rp.map(p => p[1]);
+  // מסלול קצר: מגדילים עוד (עד פי 1.6) כדי שהמסלול ימלא את המסגרת ולא ייראה קטן
+  const k = Math.min(1.6, (cw - pad * 4) / S / Math.max(1, Math.max(...xs) - Math.min(...xs)), (ch - pad * 4) / S / Math.max(1, Math.max(...ys) - Math.min(...ys)));
+  const SS = S * Math.max(1, k) * 0.6;   // קצת יותר שטח סביב המסלול (עוד כשני רחובות לכל כיוון)
+  const rcx = (Math.min(...xs) + Math.max(...xs)) / 2, rcy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const C = [rcx * cos + rcy * sin, -rcx * sin + rcy * cos];          // מרכז התמונה בקואורדינטות המפה
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, cw, ch);
+  const R = Math.hypot(cw, ch) / 2 / SS + 256;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.translate(cw / 2, ch / 2); g.rotate(ANG); g.scale(SS, SS); g.translate(-C[0], -C[1]);
+  const tiles = [];
+  for (let tx = Math.floor((C[0] - R) / 256); tx <= Math.floor((C[0] + R) / 256); tx++)
+    for (let ty = Math.floor((C[1] - R) / 256); ty <= Math.floor((C[1] + R) / 256); ty++)
+      tiles.push(_wrImg(`https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`).then(im => g.drawImage(im, tx * 256, ty * 256, 256.5, 256.5)).catch(() => {}));
+  await Promise.all(tiles);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, 0, cw, ch);
+  const P = p => { const q = _wrPx(p[0], p[1], z), r = rot(q[0] - C[0], q[1] - C[1]); return [cw / 2 + r[0] * SS, ch / 2 + r[1] * SS]; };
+  g.lineJoin = g.lineCap = 'round';
+  g.beginPath(); line.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); });
+  g.strokeStyle = '#fff'; g.lineWidth = 22; g.stroke();
+  g.strokeStyle = '#0f766e'; g.lineWidth = 12; g.stroke();
+  const pin = (p, color, txt, below) => {
+    const [x, y] = P(p);
+    g.beginPath(); g.arc(x, y, 20, 0, 7); g.fillStyle = color; g.fill(); g.lineWidth = 7; g.strokeStyle = '#fff'; g.stroke();
+    g.font = 'bold 30px Arial, sans-serif'; const w = g.measureText(txt).width + 28;
+    const bx = Math.min(cw - w - 8, Math.max(8, below ? x - w + 22 : x - w / 2)), by = below ? y + 34 : y - 82;   // below: מתחת לנקודה, לכיוון שמאל
+    g.fillStyle = color; g.beginPath(); g.roundRect ? g.roundRect(bx, by, w, 46, 12) : g.rect(bx, by, w, 46); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.fillText(txt, bx + w / 2, by + 24);
+  };
+  // הנקודות במקומן האמיתי (בתוך המגרש/העסק); מהכביש אליהן קו מקווקו קצר
+  const dash = (p, q) => { const [x1, y1] = P(p), [x2, y2] = P(q); g.setLineDash([10, 10]); g.strokeStyle = '#0f766e'; g.lineWidth = 7;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); };
+  dash(line[0], _WR_FROM.ll); dash(line[line.length - 1], _WR_TO.ll);
+  pin(_WR_FROM.ll, '#1e293b', _WR_FROM.label);
+  pin(_WR_TO.ll, '#0f766e', _WR_TO.label, true);
+  g.font = '18px Arial'; g.fillStyle = 'rgba(0,0,0,.55)'; g.textAlign = 'left'; g.direction = 'ltr'; g.fillText('© OpenStreetMap', 18, ch - 14);
+  return { src: c.toDataURL('image/jpeg', 0.9), km, min };
+}
+
+
+const _WR_CACHE = 'wash_route_map_v1';
+async function _washRouteMapCached() {
+  try { const c = JSON.parse(localStorage.getItem(_WR_CACHE) || 'null'); if (c && c.src) return c; } catch (e) {}
+  const m = await _washRouteMap(720, 235);
+  try { localStorage.setItem(_WR_CACHE, JSON.stringify(m)); } catch (e) {}
+  return m;
+}
+
+async function washPrintNote(f, onDone) {
+  let map = null;
+  try { map = await Promise.race([_washRouteMapCached(), new Promise(r => setTimeout(() => r(null), 8000))]); }
+  catch (e) { console.warn('wash map', e); }
   _printHtml(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8">
 <title>פתק לשטיפה</title>
 <style>
@@ -1401,8 +1482,13 @@ ${_WASH_CSS}
   .stamp { min-height:42mm; margin-top:9mm; border-radius:12px; }
   .stamp i { top:9px; right:15px; font-size:11px; letter-spacing:2px; }
   .foot { margin-top:8mm; padding-top:9px; font-size:11px; }
+  .route { margin-top:7mm; border:1px solid #dde1e8; border-radius:12px; overflow:hidden; text-align:right; }
+  .route .rh { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; background:#f0fdfa; color:${_WASH_GREEN}; font-weight:800; font-size:13px; }
+  .route .rh small { color:#4b5563; font-weight:700; font-size:12px; }
+  .route img { display:block; width:100%; height:62mm; object-fit:cover; }
+  .has-map .stamp { min-height:28mm; }
 </style></head><body>
-${_washSheet(f)}
+${_washSheet(f, map)}
 </body></html>`, 'wash print', 'שגיאה בהדפסה', onDone);
 }
 
