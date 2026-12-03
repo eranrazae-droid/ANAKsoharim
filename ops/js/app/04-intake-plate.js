@@ -86,6 +86,7 @@ async function _plateLookup(plateRaw) {
         color: rec.tzeva_rechev || '',
         year: rec.shnat_yitzur || '',
         testDate: rec.tokef_dt || '',
+        vin: rec.misgeret || '',
       };
       if (fromCache) v.fromCache = true;
       _plateCacheSet(plate, v);

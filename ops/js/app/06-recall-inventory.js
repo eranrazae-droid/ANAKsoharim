@@ -39,7 +39,8 @@ function openRecallScreen() {
     _recallRows = cars.map(c => ({
       plate: c.plate, tozeret: c.tozeret, degem: c.degem, shnat: c.shnat, misgeret: c.misgeret || '',
       state: 'ok', recallState: 'open', recallDetails: c.recallDetails || null,
-      resolved: !!c.resolved, taskCreated: !!c.taskId, taskId: c.taskId || null
+      resolved: !!c.resolved, taskCreated: !!c.taskId, taskId: c.taskId || null,
+      manual: !!c.manual, note: c.note || '', addedBy: c.addedBy || '', addedAt: c.addedAt || null
     }));
     _renderRecallScanInfo(data);
     renderRecallTable();
@@ -194,11 +195,14 @@ window.recallClearSkip = recallClearSkip;
 async function _recallSyncFirestore() {
   try {
     const { setDoc, doc, serverTimestamp } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
-    const cars = _recallRows.filter(r => r.recallState === 'open').map(r => ({
+    // ריקול ידני שבוצע יוצא מהרשימה — אין משרד תחבורה שיסיר אותו
+    const cars = _recallRows.filter(r => r.recallState === 'open' && !(r.manual && r.resolved)).map(r => ({
       plate: r.plate, tozeret: r.tozeret, degem: r.degem, shnat: r.shnat, misgeret: r.misgeret,
-      resolved: !!r.resolved, taskId: r.taskId || null
+      resolved: !!r.resolved, taskId: r.taskId || null,
+      ...(r.manual ? { manual: true, note: r.note || '', addedBy: r.addedBy || '', addedAt: r.addedAt || null } : {})
     }));
-    await setDoc(doc(window._db, 'recall_status', 'current'), { cars, updatedAt: serverTimestamp() });
+    // רק רשימת הרכבים מתעדכנת — זמן הסריקה וכמות הרכבים שנבדקו נשארים של הסריקה עצמה
+    await setDoc(doc(window._db, 'recall_status', 'current'), { cars, editedAt: serverTimestamp() }, { merge: true });
   } catch(e) { console.error('_recallSyncFirestore', e); }
   _recallUpdateHomeBadge();
 }
@@ -233,7 +237,7 @@ async function recallOpenTask(plate) {
   const row = _recallRows.find(r => r.plate === plate);
   if (!row || row.taskCreated) return;
   const desc = [row.tozeret, row.degem, row.shnat ? `שנת ${row.shnat}` : ''].filter(Boolean).join(' ');
-  const title = `⚠️ ריקול פתוח — ${row.plate}${desc ? ' · ' + desc : ''} — יש לקבוע תור לתיקון`;
+  const title = `⚠️ ריקול פתוח — ${row.plate}${desc ? ' · ' + desc : ''}${row.manual && row.note ? ' · ' + row.note : ''} — יש לקבוע תור לתיקון`;
   try {
     const ref = await _addDoc(_colRef('tasks'), {
       title, label: 'משימות בעדיפות עליונה', color: 'red', status: 'open',
@@ -251,6 +255,7 @@ window.recallOpenTask = recallOpenTask;
 async function recallMarkResolved(plate) {
   const row = _recallRows.find(r => r.plate === plate);
   if (!row) return;
+  if (row.manual && !confirm(`הריקול של ${plate} בוצע?\nהרכב ייצא מרשימת הריקולים.`)) return;
   row.resolved = true;
   if (row.taskId) {
     try {
@@ -265,6 +270,50 @@ async function recallMarkResolved(plate) {
   _recallSyncFirestore();
 }
 window.recallMarkResolved = recallMarkResolved;
+
+/* ── ריקול ידני ממכתב יצרן ─────────────────────────────────────────
+   ריקול שמגיע במכתב מהיצרן (נפוץ ברכבים מארה״ב) לא מופיע ברשימת משרד
+   התחבורה, ולכן הסריקה היומית לא תמצא אותו. מכניסים אותו כאן, והוא
+   מתנהג כמו כל ריקול פתוח: מונה, תזכורת בוקר, משימה. הסריקה לא מוחקת
+   אותו — רק "הריקול בוצע". */
+function recallToggleManual() {
+  const f = document.getElementById('recall-manual-form');
+  if (!f) return;
+  const show = f.style.display === 'none';
+  f.style.display = show ? 'block' : 'none';
+  if (show) { document.getElementById('rm-msg').textContent = ''; setTimeout(() => document.getElementById('rm-plate')?.focus(), 50); }
+}
+window.recallToggleManual = recallToggleManual;
+
+async function recallAddManual() {
+  const msg = document.getElementById('rm-msg');
+  const plate = (document.getElementById('rm-plate')?.value || '').replace(/\D/g, '');
+  const note = (document.getElementById('rm-note')?.value || '').trim();
+  const say = (t, c) => { if (msg) { msg.textContent = t; msg.style.color = c || 'var(--muted)'; } };
+  if (plate.length !== 7 && plate.length !== 8) return say('נא להזין מספר רישוי תקין', '#dc2626');
+  if (!note) return say('נא לכתוב בקצרה מה הריקול (מהמכתב)', '#dc2626');
+  const ex = _recallRows.find(r => r.plate === plate && !r.resolved);
+  if (ex) return say(ex.manual ? 'הרכב כבר ברשימה כריקול ידני' : 'לרכב הזה כבר יש ריקול פתוח מהבדיקה היומית', '#b45309');
+  if (!_requireNet('הוספת ריקול')) return;
+  const btn = document.getElementById('rm-save'); if (btn) btn.disabled = true;
+  say('⏳ מושך את פרטי הרכב…');
+  let rec = null;
+  try { rec = await _plateLookup(plate); } catch (e) {}
+  _recallRows = _recallRows.filter(r => r.plate !== plate);   // ריקול ישן שבוצע — מוחלף בחדש
+  _recallRows.push({
+    plate, tozeret: rec?.maker || '', degem: [rec?.model, rec?.subModel].filter(Boolean).join(' '), shnat: rec?.year || '',
+    misgeret: rec?.vin || '', state: 'ok', recallState: 'open', recallDetails: null,
+    resolved: false, taskCreated: false, taskId: null,
+    manual: true, note, addedBy: currentUser?.name || '', addedAt: new Date().toISOString(),
+  });
+  await _recallSyncFirestore();
+  renderRecallTable();
+  if (btn) btn.disabled = false;
+  ['rm-plate', 'rm-note'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  document.getElementById('recall-manual-form').style.display = 'none';
+  showToast(`✅ ${plate} נוסף לרשימת הריקולים`);
+}
+window.recallAddManual = recallAddManual;
 
 
 
@@ -396,6 +445,7 @@ function renderRecallTable() {
     return `<div style="border:2px solid ${border};background:${bg};border-radius:14px;padding:14px 16px;margin-bottom:12px">
       <div style="font-weight:900;font-size:16px;color:${titleColor};margin-bottom:6px">🚗 ${esc(r.plate)} · ${esc(r.tozeret)||'—'} ${esc(r.degem)||''} ${r.shnat?`(${esc(String(r.shnat))})`:''}</div>
       ${r.misgeret ? `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-family:monospace">שלדה: ${esc(r.misgeret)}</div>` : ''}
+      ${r.manual ? `<div style="background:#fff;border:1px dashed #f59e0b;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px;font-weight:700;color:#78350f">📄 ריקול ממכתב יצרן${r.note ? ` — ${esc(r.note)}` : ''}<div style="font-size:11.5px;font-weight:600;color:#92400e;margin-top:2px">הוכנס ידנית${r.addedBy ? ` ע״י ${esc(r.addedBy)}` : ''}${r.addedAt ? ` · ${esc(new Date(r.addedAt).toLocaleDateString('he-IL'))}` : ''} · לא מופיע ברשימת משרד התחבורה</div></div>` : ''}
       <div style="border-top:1px solid ${isResolved?'#bbf7d0':'#fecaca'};padding-top:8px">${details}</div>
       ${isResolved
         ? `<div style="margin-top:10px;font-weight:700;color:#166534;font-size:13px">🔧 הריקול בוצע — ממתין להסרה ע״י משרד התחבורה</div>`

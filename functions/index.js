@@ -551,8 +551,14 @@ async function _runRecallScanInner() {
 
     const finalCars = openCars.map((c) => {
       const prev = prevByPlate[c.plate];
-      return { ...c, resolved: !!prev?.resolved, taskId: prev?.taskId || null };
+      return { ...c, resolved: !!prev?.resolved, taskId: prev?.taskId || null,
+        ...(prev?.manual ? { manual: true, note: prev.note || "", addedBy: prev.addedBy || "", addedAt: prev.addedAt || null } : {}) };
     });
+    /* ריקול שהוכנס ידנית (מכתב מהיצרן) לא מופיע ברשימת משרד התחבורה — הסריקה
+       לא מוחקת אותו. הוא יוצא מהרשימה רק כשמסמנים בפועל שהריקול בוצע. */
+    for (const prev of Object.values(prevByPlate)) {
+      if (prev.manual && !finalCars.some((c) => c.plate === prev.plate)) finalCars.push(prev);
+    }
     await statusRef.set({
       cars: finalCars, updatedAt: new Date(), checkedCount: cars.length,
       inventoryCount: _lastScanCounts.inventory,
@@ -584,7 +590,7 @@ exports.recallDailyReminder = onSchedule(
 
     const lines = open.map((c) => {
       const desc = [c.tozeret, c.degem, c.shnat ? `שנת ${c.shnat}` : ""].filter(Boolean).join(" ");
-      return `🚗 ${c.plate}${desc ? " — " + desc : ""}`;
+      return `🚗 ${c.plate}${desc ? " — " + desc : ""}${c.manual && c.note ? " · " + c.note : ""}`;
     });
     const text = `⚠️ תזכורת יומית — ${open.length} רכבים עם ריקול פתוח שממתין לטיפול:\n\n${lines.join("\n")}\n\nיש לקבוע תור לתיקון.`;
 
