@@ -827,9 +827,10 @@ display:none !important;
               <select id="filterBrand" onchange="onBrandChange()">
                 <option value="">כל היצרנים</option>
               </select>
-              <select id="filterModel" onchange="filterCatalog()">
-                <option value="">כל הדגמים</option>
-              </select>
+              <div style="position:relative">
+                <button type="button" id="filterModelBtn" onclick="toggleModelPanel(event)" style="width:100%;padding:16px 18px;border-radius:18px;border:1px solid var(--line);background:#fff;text-align:right;direction:rtl;cursor:pointer;color:var(--text);font:inherit">כל הדגמים ▾</button>
+                <div id="filterModelPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:280px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px"></div>
+              </div>
               <select id="filterCategory" onchange="filterCatalog()">
                 <option value="">כל הקטגוריות</option>
                 <option>קטנות</option><option>משפחתיות</option><option>מנהלים</option>
@@ -2375,13 +2376,34 @@ display:none !important;
       const cur = sel.value;
       sel.innerHTML = '<option value="">כל היצרנים</option>' + brands.map(b=>'<option'+(b===cur?' selected':'')+'>'+b+'</option>').join('');
     }
+    // מסנן דגמים מרובה-בחירה (צ'קבוקסים)
     function populateModels(){
-      const sel = document.getElementById('filterModel'); if(!sel) return;
+      const panel = document.getElementById('filterModelPanel'); if(!panel) return;
       const brand = (document.getElementById('filterBrand')||{}).value||'';
       const models = [...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
-      const cur = sel.value;
-      sel.innerHTML = '<option value="">כל הדגמים</option>' + models.map(m=>'<option'+(m===cur?' selected':'')+'>'+m+'</option>').join('');
+      window._selModels = (window._selModels||[]).filter(m=>models.includes(m)); // שומר רק בחירות שעדיין קיימות
+      panel.innerHTML = models.length ? models.map(m=>{
+        const v = m.replace(/"/g,'&quot;');
+        const checked = window._selModels.includes(m) ? 'checked' : '';
+        return '<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px"><input type="checkbox" value="'+v+'" '+checked+' onchange="onModelCheck()" style="width:16px;height:16px;accent-color:#D4A017"> '+m+'</label>';
+      }).join('') : '<div style="padding:10px;color:#9ca3af;font-size:13px">אין דגמים ליצרן הזה</div>';
+      updateModelBtnLabel();
     }
+    function onModelCheck(){
+      const panel = document.getElementById('filterModelPanel'); if(!panel) return;
+      window._selModels = [...panel.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+      updateModelBtnLabel(); filterCatalog();
+    }
+    function updateModelBtnLabel(){
+      const btn = document.getElementById('filterModelBtn'); if(!btn) return;
+      const n = (window._selModels||[]).length;
+      btn.textContent = (n===0 ? 'כל הדגמים' : (n===1 ? window._selModels[0] : (n+' דגמים נבחרו'))) + ' ▾';
+    }
+    function toggleModelPanel(e){ if(e){ e.stopPropagation(); } const p=document.getElementById('filterModelPanel'); if(p) p.classList.toggle('hidden'); }
+    document.addEventListener('click', function(ev){
+      const p=document.getElementById('filterModelPanel'), b=document.getElementById('filterModelBtn');
+      if(p && !p.classList.contains('hidden') && !p.contains(ev.target) && ev.target!==b){ p.classList.add('hidden'); }
+    });
     // בוחר רכב בדף הבית (יצרן→דגם)
     function populateHeroPick(){
       const bsel=document.getElementById('heroPickBrand'); if(!bsel) return;
@@ -2403,7 +2425,7 @@ display:none !important;
       showPage('catalogPage');
       setTimeout(function(){
         const bsel=document.getElementById('filterBrand'); if(bsel&&brand){ bsel.value=brand; onBrandChange(); }
-        const msel=document.getElementById('filterModel'); if(msel&&model){ msel.value=model; }
+        window._selModels = model ? [model] : []; if(typeof populateModels==='function') populateModels();
         filterCatalog();
       },60);
     }
@@ -2414,8 +2436,9 @@ display:none !important;
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
-        s('filterBrand',b); if(b&&typeof onBrandChange==='function'){ populateModels(); }
-        s('filterModel',m); s('filterCategory',c); s('filterEngine',e); s('filterPriceMin',pMin); s('filterPriceMax',pMax); s('filterMonthly',mo); s('searchInput',q);
+        s('filterBrand',b);
+        window._selModels = m ? [m] : []; if(typeof populateModels==='function') populateModels();
+        s('filterCategory',c); s('filterEngine',e); s('filterPriceMin',pMin); s('filterPriceMax',pMax); s('filterMonthly',mo); s('searchInput',q);
         s('filterSort','name-asc'); // חיפוש מדף הבית → תוצאות לפי א׳-ב׳
         if(typeof filterCatalog==='function') filterCatalog();
       },80);
@@ -2424,18 +2447,18 @@ display:none !important;
     function filterCatalog(){
       const search = (document.getElementById('searchInput')||{}).value||'';
       const brand = (document.getElementById('filterBrand')||{}).value||'';
-      const model = (document.getElementById('filterModel')||{}).value||'';
+      const selModels = window._selModels || [];
       const cat = (document.getElementById('filterCategory')||{}).value||'';
       const engine = (document.getElementById('filterEngine')||{}).value||'';
       const priceMin = Number((document.getElementById('filterPriceMin')||{}).value||0);
       const priceMax = Number((document.getElementById('filterPriceMax')||{}).value||0);
       const monthlyRange = (document.getElementById('filterMonthly')||{}).value||'';
       const enriched = cars.map(enrich);
-      const anyFilter = search || brand || model || cat || engine || priceMin || priceMax || monthlyRange;
+      const anyFilter = search || brand || selModels.length || cat || engine || priceMin || priceMax || monthlyRange;
       const filtered = enriched.filter(c=>{
         const matchSearch = !search || (c.brand+' '+c.model).toLowerCase().includes(search.toLowerCase());
         const matchBrand = !brand || c.brand === brand;
-        const matchModel = !model || c.model === model;
+        const matchModel = !selModels.length || selModels.includes(c.model);
         const matchCat = !cat || (cat==='7 מקומות' ? is7Seats(c) : ((c.category||'').includes(cat) || (c.category||'').length>0 && cat.indexOf(c.category)>=0));
         const matchEngine = !engine || engineType(c) === engine;
         let matchPrice = true;
