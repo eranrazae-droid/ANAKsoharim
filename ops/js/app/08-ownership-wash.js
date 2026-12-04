@@ -2841,6 +2841,8 @@ function _washInvPeriod(text) {
 }
 
 async function _washParseInvoice(file) {
+  // תמונה (צילום או סריקה של החשבונית) — נקראת בזיהוי טקסט ועוברת אותו ניתוח
+  if (/^image\//.test(file.type || '') || /\.(jpe?g|png|heic|webp)$/i.test(file.name || '')) return _washParseInvoiceImage(file);
   if (!window.pdfjsLib) throw new Error('pdf.js not loaded');
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const items = [];
@@ -2849,11 +2851,41 @@ async function _washParseInvoice(file) {
     for (const it of tc.items) if (String(it.str).trim()) items.push({ s: String(it.str).trim(), x: it.transform[4], y: it.transform[5] + (p - 1) * -2000 });
   }
   if (!items.length) return { noText: true };
+  return _washInvFromItems(items, 4);
+}
+
+/* חשבונית מצולמת: זיהוי טקסט (עברית + ספרות), כל מילה עם המיקום שלה.
+   הציר האנכי הפוך (בתמונה y גדל כלפי מטה), והסובלנות לשורה נגזרת מגובה
+   האותיות. גרשיים מעוצבים מנורמלים לגרשיים רגילים, כמו ב-PDF. */
+async function _washParseInvoiceImage(file) {
+  if (!window.Tesseract) throw new Error('ocr not loaded');
+  const src = await _prepRegion(await _fileToDataUrl(file), null, 2);
+  const w = await Tesseract.createWorker('heb+eng', 1);
+  let words = [];
+  try {
+    await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    words = (await w.recognize(src)).data.words || [];
+  } finally { try { await w.terminate(); } catch (e) {} }
+  const items = [], hs = [];
+  for (const wd of words) {
+    const t = String(wd.text || '').replace(/[״”“]/g, '"').replace(/[׳’‘]/g, "'").trim();
+    if (!t || !wd.bbox) continue;
+    hs.push(wd.bbox.y1 - wd.bbox.y0);
+    items.push({ s: t, x: wd.bbox.x0, y: -(wd.bbox.y0 + wd.bbox.y1) / 2 });
+  }
+  if (!items.length) return { noText: true, fromImage: true };
+  hs.sort((a, b) => a - b);
+  const inv = _washInvFromItems(items, Math.max(6, (hs[Math.floor(hs.length / 2)] || 20) * 0.55));
+  inv.fromImage = true;
+  return inv;
+}
+
+function _washInvFromItems(items, tol) {
   // שורות לפי גובה, בסובלנות קטנה, ובתוך שורה מימין לשמאל
   items.sort((a, b) => b.y - a.y);
   const rows = [];
   for (const it of items) {
-    const r = rows.find(r => Math.abs(r.y - it.y) <= 4);
+    const r = rows.find(r => Math.abs(r.y - it.y) <= tol);
     if (r) r.items.push(it); else rows.push({ y: it.y, items: [it] });
   }
   rows.forEach(r => r.items.sort((a, b) => b.x - a.x));
@@ -2905,9 +2937,12 @@ async function washCheckInvoice(input) {
   _washChkMsg = '';
   try {
     const inv = await _washParseInvoice(f);
-    const fileData = await _fileToDataUrl(f);
-    if (inv.noText || !inv.lines || !inv.lines.length) { _washChk = null; _washChkMsg = 'לא הצלחתי לקרוא את החשבונית. יש להעלות את קובץ ה-PDF המקורי שהתקבל מהשטיפה (לא צילום או סריקה).'; }
-    else _washChk = { inv, file: { name: f.name || 'חשבונית.pdf', mime: f.type || 'application/pdf', data: fileData } };
+    // צילום מהטלפון שוקל כמה מגה — מוקטן, כדי שיישמר בארכיון יחד עם התשלום
+    const fileData = inv.fromImage ? await compressToBase64(f, 1800, 0.72) : await _fileToDataUrl(f);
+    if (inv.noText || !inv.lines || !inv.lines.length) { _washChk = null; _washChkMsg = inv.fromImage
+      ? 'לא הצלחתי לקרוא את התמונה. צלם שוב ישר ומקרוב, באור טוב, או העלה את קובץ ה-PDF המקורי.'
+      : 'לא הצלחתי לקרוא את החשבונית. יש להעלות את קובץ ה-PDF המקורי שהתקבל מהשטיפה, או תמונה ברורה שלה.'; }
+    else _washChk = { inv, file: { name: f.name || (inv.fromImage ? 'חשבונית.jpg' : 'חשבונית.pdf'), mime: inv.fromImage ? 'image/jpeg' : (f.type || 'application/pdf'), data: fileData } };
   } catch (e) { console.error(e); _washChk = null; _washChkMsg = 'לא הצלחתי לקרוא את הקובץ. נסה שוב עם ה-PDF המקורי.'; }
   _wckSave();
   _washChkRender();
@@ -3091,8 +3126,8 @@ function _washChkRender() {
       <input type="file" accept="${accept}" ${multi ? 'multiple' : ''} onchange="${handler}(this)" style="display:none"><br><span style="font-size:12px;font-weight:700;opacity:.85">או גרור לכאן את הקובץ</span></label>`;
   const back = `<button class="btn-submit" onclick="washCheckBack()" style="background:var(--surface2);color:var(--text);margin:10px 0 0;width:100%">→ חזרה</button>`;
   if (step === 1) {
-    box.innerHTML = '<div class="wchk-wrap">' + err + `<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.6;margin-bottom:14px;text-align:center">שלב ראשון: העלה את החשבונית שקיבלת מהשטיפה<br><span style="font-size:12.5px;color:var(--muted);font-weight:700">קובץ ה-PDF המקורי</span></div>` +
-      big('#0ea5e9', '📄 בחר את החשבונית', 'washCheckInvoice', 'application/pdf', false) + '</div>';
+    box.innerHTML = '<div class="wchk-wrap">' + err + `<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.6;margin-bottom:14px;text-align:center">שלב ראשון: העלה את החשבונית שקיבלת מהשטיפה<br><span style="font-size:12.5px;color:var(--muted);font-weight:700">קובץ ה-PDF המקורי, או צילום ברור של החשבונית</span></div>` +
+      big('#0ea5e9', '📄 בחר את החשבונית (PDF או תמונה)', 'washCheckInvoice', 'application/pdf,image/*', false) + '</div>';
     return;
   }
   const inv = _washChk.inv;
