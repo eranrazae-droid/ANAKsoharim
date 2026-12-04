@@ -664,10 +664,16 @@ display:none !important;
                   <option value="">כל הקטגוריות</option>
                   <option>קטנות</option><option>משפחתיות</option><option>מנהלים</option><option>ג׳יפונים</option><option>7 מקומות</option><option>מסחריות</option>
                 </select>
-                <select id="heroEngine" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff">
-                  <option value="">כל סוגי המנוע</option>
-                  <option>חשמלי מלא</option><option>היברידי פלאג-אין</option><option>היברידי</option><option>בנזין</option><option>דיזל</option>
-                </select>
+                <div style="position:relative;min-width:0">
+                  <button type="button" id="heroEngineBtn" onclick="toggleHeroEnginePanel(event)" style="width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff;cursor:pointer">כל סוגי המנוע ▾</button>
+                  <div id="heroEnginePanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px">
+                    <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="חשמלי מלא" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> חשמלי מלא</label>
+                    <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="היברידי פלאג-אין" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> היברידי פלאג-אין</label>
+                    <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="היברידי" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> היברידי</label>
+                    <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="בנזין" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> בנזין</label>
+                    <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="דיזל" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> דיזל</label>
+                  </div>
+                </div>
                 <select id="heroPriceMin" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">ממחיר</option><option value="80000">80 אלף</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option></select>
                 <select id="heroPriceMax" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">עד מחיר</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option><option value="999999">ללא הגבלה</option></select>
                 <select id="heroMonthly" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff">
@@ -2420,8 +2426,15 @@ display:none !important;
       btn.textContent=(n===0?'כל סוגי המנוע':(n===1?sel[0]:(n+' סוגי מנוע')))+' ▾';
     }
     function toggleEnginePanel(e){ if(e){ e.stopPropagation(); } const p=document.getElementById('filterEnginePanel'); if(p) p.classList.toggle('hidden'); }
+    // מסנן סוג מנוע בדף הבית (hero) - רב בחירה
+    function onHeroEngineCheck(){
+      const panel=document.getElementById('heroEnginePanel'); if(!panel) return;
+      window._heroSelEngines=[...panel.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+      const btn=document.getElementById('heroEngineBtn'); if(btn){ const n=window._heroSelEngines.length; btn.textContent=(n===0?'כל סוגי המנוע':(n===1?window._heroSelEngines[0]:(n+' סוגי מנוע')))+' ▾'; }
+    }
+    function toggleHeroEnginePanel(e){ if(e){ e.stopPropagation(); } const p=document.getElementById('heroEnginePanel'); if(p) p.classList.toggle('hidden'); }
     document.addEventListener('click', function(ev){
-      [['filterModelPanel','filterModelBtn'],['filterEnginePanel','filterEngineBtn']].forEach(function(pair){
+      [['filterModelPanel','filterModelBtn'],['filterEnginePanel','filterEngineBtn'],['heroEnginePanel','heroEngineBtn']].forEach(function(pair){
         const p=document.getElementById(pair[0]), b=document.getElementById(pair[1]);
         if(p && !p.classList.contains('hidden') && !p.contains(ev.target) && ev.target!==b){ p.classList.add('hidden'); }
       });
@@ -2454,13 +2467,13 @@ display:none !important;
     // חיפוש מורחב מדף הבית - מעביר לקטלוג עם כל הסינונים
     function heroSearchFull(){
       const g=function(id){return (document.getElementById(id)||{}).value||'';};
-      const b=g('heroPickBrand'),m=g('heroPickModel'),c=g('heroCat'),e=g('heroEngine'),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
+      const b=g('heroPickBrand'),m=g('heroPickModel'),c=g('heroCat'),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
         s('filterBrand',b);
         window._selModels = m ? [m] : []; if(typeof populateModels==='function') populateModels();
-        window._selEngines = e ? [e] : []; if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
+        window._selEngines = eArr.slice(); if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
         s('filterCategory',c); s('filterPriceMin',pMin); s('filterPriceMax',pMax); s('filterMonthly',mo); s('searchInput',q);
         s('filterSort','name-asc'); // חיפוש מדף הבית → תוצאות לפי א׳-ב׳
         if(typeof filterCatalog==='function') filterCatalog();
