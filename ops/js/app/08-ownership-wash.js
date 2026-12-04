@@ -2819,7 +2819,7 @@ function _washInvType(desc) {
   const out = d.includes('חיצוני'), inn = d.includes('פנימי');
   if (out && inn && d.includes('ידני')) return 'חיצוני ידני + פנימי';
   if (out && inn) return 'חיצוני + פנימי';
-  if (out && d.includes('ידני')) return 'חיצוני ידני';
+  if (out && (d.includes('ידני') || /(^|\s)יד/.test(d))) return 'חיצוני ידני';
   if (out) return 'חיצוני';
   if (inn) return 'פנימי';
   return null;
@@ -2859,28 +2859,87 @@ async function _washParseInvoice(file) {
    האותיות. גרשיים מעוצבים מנורמלים לגרשיים רגילים, כמו ב-PDF. */
 async function _washParseInvoiceImage(file) {
   if (!window.Tesseract) throw new Error('ocr not loaded');
-  const src = await _prepRegion(await _fileToDataUrl(file), null, 2);
-  const w = await Tesseract.createWorker('heb+eng', 1);
-  let words = [];
-  try {
-    await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
-    words = (await w.recognize(src)).data.words || [];
-  } finally { try { await w.terminate(); } catch (e) {} }
-  const items = [], hs = [];
-  for (const wd of words) {
-    const t = String(wd.text || '').replace(/[״”“]/g, '"').replace(/[׳’‘]/g, "'").trim();
-    if (!t || !wd.bbox) continue;
-    hs.push(wd.bbox.y1 - wd.bbox.y0);
-    items.push({ s: t, x: wd.bbox.x0, y: -(wd.bbox.y0 + wd.bbox.y1) / 2 });
-  }
-  if (!items.length) return { noText: true, fromImage: true };
-  hs.sort((a, b) => a - b);
-  const inv = _washInvFromItems(items, Math.max(6, (hs[Math.floor(hs.length / 2)] || 20) * 0.55));
+  const url = await _fileToDataUrl(file);
+  /* קריאה אחת: עברית+ספרות, בהגדלה פי 3 (צילום מסך מהטלפון קטן ועקום מעט).
+     שתי עמודות מספרים צמודות נקראות לפעמים כמילה אחת ("65.002,210.00") —
+     מפרקים אותן לפי מבנה של סכום (ספרות, נקודה, שתי ספרות). */
+  const read = async (lang, scale, wl) => {
+    const w = await Tesseract.createWorker(lang, 1);
+    try {
+      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1', tessedit_char_whitelist: wl || '' });
+      // rotateAuto: מיישר צילום עקום לפני הקריאה, כדי שכל שורה תישאר בגובה אחד
+      return (await w.recognize(await _prepRegion(url, null, scale), { rotateAuto: true })).data.words || [];
+    } finally { try { await w.terminate(); } catch (e) {} }
+  };
+  const toItems = words => {
+    const items = [], hs = [];
+    for (const wd of words) {
+      // פסיק של אלפים נקרא לפעמים כנקודה: 2.210.00 → 2,210.00
+      const t = String(wd.text || '').replace(/[״”“]/g, '"').replace(/[׳’‘]/g, "'").trim().replace(/(\d{1,3})\.(\d{3}\.\d{2})/g, '$1,$2');
+      if (!t || !wd.bbox) continue;
+      const { x0, x1, y0, y1 } = wd.bbox; hs.push(y1 - y0);
+      const y = -(y0 + y1) / 2;
+      const nums = [...t.matchAll(/\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2}/g)];
+      if (!nums.length) { items.push({ s: t, x: x0, y }); continue; }
+      // מספר עם % (אחוז מע״מ/הנחה) נשאר כמו שהוא — רק הסכומים מפורקים
+      const rest = t.replace(/\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2}/g, ' ').replace(/[^֐-׿"%a-zA-Z]+/g, ' ').trim();
+      if (rest) items.push({ s: rest, x: x1 + 1, y });
+      for (const m of nums) {
+        const pct = t[m.index + m[0].length] === '%';
+        items.push({ s: pct ? m[0] + '%' : m[0], x: x0 + (x1 - x0) * (m.index / Math.max(1, t.length)), y });
+      }
+    }
+    hs.sort((a, b) => a - b);
+    return { items, tol: Math.max(6, (hs[Math.floor(hs.length / 2)] || 20) * 0.55) };
+  };
+  const A = toItems(await read('heb+eng', 3));
+  if (!A.items.length) return { noText: true, fromImage: true };
+  const inv = _washInvFromItems(A.items, A.tol, true);
   inv.fromImage = true;
+
+  // בדיקת שורות: כמות × מחיר = סה״כ. שורה שלא מסתדרת נקראת שוב בספרות בלבד
+  const ok = l => l.qty != null && l.unit != null && l.total != null && Math.abs(l.qty * l.unit - l.total) < 0.6;
+  if (inv.lines.some(l => !ok(l))) {
+    const B = toItems(await read('eng', 3, '0123456789.,%'));
+    const rowsB = {};
+    for (const it of B.items) if (/^[\d,]+\.\d{2}$/.test(it.s)) {
+      const k = Object.keys(rowsB).find(k => Math.abs(k - it.y) <= B.tol);
+      (rowsB[k ?? it.y] = rowsB[k ?? it.y] || []).push(it);
+    }
+    for (const l of inv.lines) {
+      if (ok(l)) continue;
+      const cand = Object.entries(rowsB).sort((a, b) => Math.abs(a[0] - l.y) - Math.abs(b[0] - l.y)).slice(0, 3);
+      for (const [, its] of cand) {
+        const n = its.sort((a, b) => b.x - a.x).map(i => _washNum(i.s)).filter(v => v != null);
+        for (let i = 0; i + 2 < n.length; i++) {
+          const c = { qty: n[i], unit: n[i + 1], total: n[i + 2] };
+          if (ok(c)) { Object.assign(l, c); break; }
+        }
+        if (ok(l)) break;
+      }
+    }
+  }
+  // סוג השטיפה לפי המחיר ליחידה, כשהתיאור נקרא חלקית ("חיצוני יד…")
+  for (const l of inv.lines) {
+    const byPrice = Object.keys(_WASH_PRICES).filter(t => Number(_WASH_PRICES[t]) === l.unit);
+    if (byPrice.length === 1 && (!l.type || Number(_WASH_PRICES[l.type]) !== l.unit)) l.type = byPrice[0];
+  }
+  // סיכומים: מה שנקרא נבדק מול החשבון; מה שלא נקרא מחושב מהשורות
+  const sum = Math.round(inv.lines.reduce((t, l) => t + (l.total || 0), 0) * 100) / 100;
+  if (inv.lines.length && inv.lines.every(ok)) {
+    if (inv.beforeVat !== sum) inv.beforeVat = sum;
+    const after = Math.round((sum - (inv.discount || 0)) * 100) / 100;
+    if (inv.afterDiscount !== after) inv.afterDiscount = after;
+    const vat = Math.round(after * _WASH_VAT * 100) / 100;
+    if (inv.vat == null || Math.abs(inv.vat - vat) > 1) inv.vat = vat;
+    const grand = Math.round((after + inv.vat) * 100) / 100;
+    if (inv.grand == null || Math.abs(inv.grand - grand) > 1) inv.grand = grand;
+  }
+  inv.lines.forEach(l => { delete l.y; });
   return inv;
 }
 
-function _washInvFromItems(items, tol) {
+function _washInvFromItems(items, tol, loose) {
   // שורות לפי גובה, בסובלנות קטנה, ובתוך שורה מימין לשמאל
   items.sort((a, b) => b.y - a.y);
   const rows = [];
@@ -2894,12 +2953,29 @@ function _washInvFromItems(items, tol) {
   const lines = [];
   for (const r of rows) {
     const nums = decimals(r);
-    if (nums.length < 3) continue;
+    if (nums.length < (loose ? 2 : 3)) continue;
     const desc = r.items.filter(i => !/^-?[\d,]+(\.\d+)?$/.test(i.s) && i.s !== '#').map(i => i.s).join(' ').trim();
     if (!desc) continue;
+    if (loose && !/[\u0590-\u05FF]{3,}/.test(desc)) continue;
     // סדר העמודות מימין לשמאל: כמות, ליחידה, סה"כ
-    const n = nums.slice(-3).map(i => _washNum(i.s));
-    lines.push({ desc, qty: n[0], unit: n[1], total: n[2], type: _washInvType(desc) });
+    let n = nums.slice(-3).map(i => _washNum(i.s));
+    if (loose) {
+      /* צילום: כמות יכולה להיקרא בלי ".00", וסכום יכול להיקרא חלקית. בוחרים
+         מתוך המספרים שמשמאל לתיאור את השלישייה שבה כמות × מחיר = סה״כ.
+         סה״כ שנקרא חלקית (2.21 במקום 2,210.00) מתקבל רק אם הספרות שלו הן
+         תחילת המכפלה. */
+      const descX = Math.min(...r.items.filter(i => /[\u0590-\u05FF]/.test(i.s)).map(i => i.x));
+      const all = r.items.filter(i => /^[\d,]+(\.\d{1,2})?$/.test(i.s) && i.x < descX).map(i => _washNum(i.s.replace(/,/g, ''))).filter(v => v != null);
+      const dig = v => String(v).replace(/\D/g, '').replace(/0+$/, '');
+      let best = null;
+      for (let i = 0; i + 2 < all.length && !best; i++) {
+        const [q, u, t] = all.slice(i, i + 3), prod = Math.round(q * u * 100) / 100;
+        if (q > 0 && u > 0 && (Math.abs(prod - t) < 0.6 || (dig(t).length >= 2 && dig(prod).startsWith(dig(t))))) best = [q, u, prod];
+      }
+      if (best) n = best;
+      else if (nums.length < 3) continue;
+    }
+    lines.push({ desc, qty: n[0], unit: n[1], total: n[2], type: _washInvType(desc), ...(loose ? { y: r.y } : {}) });
   }
   // סיכומים: הערך הוא המספר השמאלי ביותר בשורה (עמודת הסכומים)
   const leftmost = r => {
@@ -2910,9 +2986,10 @@ function _washInvFromItems(items, tol) {
   const all = rows.map(txt).join('\n');
   return {
     lines,
-    beforeVat: pick(/סה"כ ללא מע"מ/), discount: pick(/הנחה/), afterDiscount: pick(/לאחר הנחה/),
-    vat: pick(/מע"מ\s*[\d.]+%|[\d.]+%\s*מע"מ/), grand: pick(/סה"כ לתשלום/),
-    number: (all.match(/\d{2}\/\d{4,7}/) || [''])[0], date: (all.match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0],
+    beforeVat: pick(loose ? /ללא/ : /סה"כ ללא מע"מ/), discount: pick(loose ? /^(?!.*לאחר).*הנחה/ : /הנחה/), afterDiscount: pick(/לאחר/),
+    vat: pick(loose ? /^(?!.*הנחה).*%/ : /מע"מ\s*[\d.]+%|[\d.]+%\s*מע"מ/), grand: pick(loose ? /לתש/ : /סה"כ לתשלום/),
+    // מספר חשבונית (01/000284) — עדיפות למספר ארוך, כדי לא להתבלבל עם חודש (11/2026)
+    number: (all.match(/\d{2}\/\d{5,7}(?!\d)/) || all.match(/\d{2}\/\d{4,7}/) || [''])[0], date: (all.match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0],
     period: _washInvPeriod(all),
   };
 }
