@@ -661,8 +661,14 @@ display:none !important;
             <div class="search-inner">
               <div style="font-size:20px;font-weight:900;margin-bottom:16px;text-align:center;color:#1a1a1a">🔍 מצאו את הרכב המושלם</div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
-                <select id="heroPickBrand" onchange="heroPickModels()" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">יצרן</option></select>
-                <select id="heroPickModel" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">דגם</option></select>
+                <div style="position:relative;min-width:0">
+                  <button type="button" id="heroBrandBtn" onclick="toggleHeroBrandPanel(event)" style="width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff;cursor:pointer">יצרן ▾</button>
+                  <div id="heroBrandPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px"></div>
+                </div>
+                <div style="position:relative;min-width:0">
+                  <button type="button" id="heroModelBtn" onclick="toggleHeroModelPanel(event)" style="width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff;cursor:pointer">דגם ▾</button>
+                  <div id="heroModelPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px"></div>
+                </div>
                 <div style="position:relative;min-width:0">
                   <button type="button" id="heroCatBtn" onclick="toggleHeroCatPanel(event)" style="width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff;cursor:pointer">כל הקטגוריות ▾</button>
                   <div id="heroCatPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px">
@@ -842,9 +848,10 @@ display:none !important;
           </div>
           <div class="panel" style="background:#f8fafc;margin-bottom:20px">
             <div class="catalog-filters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
-              <select id="filterBrand" onchange="onBrandChange()">
-                <option value="">כל היצרנים</option>
-              </select>
+              <div style="position:relative">
+                <button type="button" id="filterBrandBtn" onclick="toggleBrandPanel(event)" style="width:100%;padding:16px 18px;border-radius:18px;border:1px solid var(--line);background:#fff;text-align:right;direction:rtl;cursor:pointer;color:var(--text);font:inherit">כל היצרנים ▾</button>
+                <div id="filterBrandPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:280px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px"></div>
+              </div>
               <div style="position:relative">
                 <button type="button" id="filterModelBtn" onclick="toggleModelPanel(event)" style="width:100%;padding:16px 18px;border-radius:18px;border:1px solid var(--line);background:#fff;text-align:right;direction:rtl;cursor:pointer;color:var(--text);font:inherit">כל הדגמים ▾</button>
                 <div id="filterModelPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:280px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px"></div>
@@ -2403,17 +2410,35 @@ display:none !important;
       }
       return false;
     }
+    // מסנן יצרנים מרובה-בחירה (צ'קבוקסים)
     function populateBrands(){
-      const sel = document.getElementById('filterBrand'); if(!sel) return;
+      const panel = document.getElementById('filterBrandPanel'); if(!panel) return;
       const brands = [...new Set(cars.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
-      const cur = sel.value;
-      sel.innerHTML = '<option value="">כל היצרנים</option>' + brands.map(b=>'<option'+(b===cur?' selected':'')+'>'+b+'</option>').join('');
+      window._selBrands = (window._selBrands||[]).filter(b=>brands.includes(b));
+      const clearRow = window._selBrands.length ? '<button type="button" onclick="clearBrandSel(event)" style="width:100%;text-align:right;background:#fef2f2;color:#dc2626;border:none;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:4px">✕ נקה בחירה</button>' : '';
+      panel.innerHTML = clearRow + brands.map(b=>{
+        const v=b.replace(/"/g,'&quot;'); const ch=window._selBrands.includes(b)?'checked':'';
+        return '<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px"><input type="checkbox" value="'+v+'" '+ch+' onchange="onBrandCheck()" style="width:16px;height:16px;accent-color:#D4A017"> '+b+'</label>';
+      }).join('');
+      updateBrandBtnLabel();
     }
+    function onBrandCheck(){
+      const panel=document.getElementById('filterBrandPanel'); if(!panel) return;
+      window._selBrands=[...panel.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+      updateBrandBtnLabel(); populateModels(); filterCatalog();
+    }
+    function updateBrandBtnLabel(){
+      const btn=document.getElementById('filterBrandBtn'); if(!btn) return;
+      const n=(window._selBrands||[]).length;
+      btn.textContent=(n===0?'כל היצרנים':(n===1?window._selBrands[0]:(n+' יצרנים')))+' ▾';
+    }
+    function toggleBrandPanel(e){ if(e){ e.stopPropagation(); } const p=document.getElementById('filterBrandPanel'); if(p) p.classList.toggle('hidden'); }
+    function clearBrandSel(e){ if(e)e.stopPropagation(); window._selBrands=[]; populateBrands(); populateModels(); filterCatalog(); }
     // מסנן דגמים מרובה-בחירה (צ'קבוקסים)
     function populateModels(){
       const panel = document.getElementById('filterModelPanel'); if(!panel) return;
-      const brand = (document.getElementById('filterBrand')||{}).value||'';
-      const models = [...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      const selB = window._selBrands||[];
+      const models = [...new Set(cars.filter(c=>!selB.length||selB.includes(c.brand)).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
       window._selModels = (window._selModels||[]).filter(m=>models.includes(m)); // שומר רק בחירות שעדיין קיימות
       const clearRow = window._selModels.length ? '<button type="button" onclick="clearModelSel(event)" style="width:100%;text-align:right;background:#fef2f2;color:#dc2626;border:none;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:4px">✕ נקה בחירה</button>' : '';
       panel.innerHTML = clearRow + (models.length ? models.map(m=>{
@@ -2478,25 +2503,33 @@ display:none !important;
     function clearHeroEngineSel(e){ if(e)e.stopPropagation(); window._heroSelEngines=[]; const p=document.getElementById('heroEnginePanel'); if(p)p.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false); const b=document.getElementById('heroEngineBtn'); if(b)b.textContent='כל סוגי המנוע ▾'; }
     function clearHeroCatSel(e){ if(e)e.stopPropagation(); window._heroSelCats=[]; const p=document.getElementById('heroCatPanel'); if(p)p.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false); const b=document.getElementById('heroCatBtn'); if(b)b.textContent='כל הקטגוריות ▾'; }
     document.addEventListener('click', function(ev){
-      [['filterModelPanel','filterModelBtn'],['filterEnginePanel','filterEngineBtn'],['heroEnginePanel','heroEngineBtn'],['filterCatPanel','filterCatBtn'],['heroCatPanel','heroCatBtn']].forEach(function(pair){
+      [['filterModelPanel','filterModelBtn'],['filterEnginePanel','filterEngineBtn'],['heroEnginePanel','heroEngineBtn'],['filterCatPanel','filterCatBtn'],['heroCatPanel','heroCatBtn'],['filterBrandPanel','filterBrandBtn'],['heroBrandPanel','heroBrandBtn'],['heroModelPanel','heroModelBtn']].forEach(function(pair){
         const p=document.getElementById(pair[0]), b=document.getElementById(pair[1]);
         if(p && !p.classList.contains('hidden') && !p.contains(ev.target) && ev.target!==b){ p.classList.add('hidden'); }
       });
     });
-    // בוחר רכב בדף הבית (יצרן→דגם)
+    // בוחר רכב בדף הבית (יצרן→דגם) - רב-בחירה
     function populateHeroPick(){
-      const bsel=document.getElementById('heroPickBrand'); if(!bsel) return;
+      const panel=document.getElementById('heroBrandPanel'); if(!panel) return;
       const brands=[...new Set(cars.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
-      const cur=bsel.value;
-      bsel.innerHTML='<option value="">יצרן</option>'+brands.map(b=>'<option'+(b===cur?' selected':'')+'>'+b+'</option>').join('');
-      heroPickModels();
+      window._heroSelBrands=(window._heroSelBrands||[]).filter(b=>brands.includes(b));
+      panel.innerHTML = brands.map(b=>{ const v=b.replace(/"/g,'&quot;'); const ch=window._heroSelBrands.includes(b)?'checked':''; return '<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="'+v+'" '+ch+' onchange="onHeroBrandCheck()" style="width:16px;height:16px;accent-color:#D4A017"> '+b+'</label>'; }).join('');
+      updateHeroBrandLabel(); heroPickModels();
     }
+    function onHeroBrandCheck(){ const p=document.getElementById('heroBrandPanel'); if(!p)return; window._heroSelBrands=[...p.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value); updateHeroBrandLabel(); heroPickModels(); }
+    function updateHeroBrandLabel(){ const btn=document.getElementById('heroBrandBtn'); if(!btn)return; const n=(window._heroSelBrands||[]).length; btn.textContent=(n===0?'יצרן':(n===1?window._heroSelBrands[0]:(n+' יצרנים')))+' ▾'; }
+    function toggleHeroBrandPanel(e){ if(e){e.stopPropagation();} const p=document.getElementById('heroBrandPanel'); if(p)p.classList.toggle('hidden'); }
     function heroPickModels(){
-      const msel=document.getElementById('heroPickModel'); if(!msel) return;
-      const brand=(document.getElementById('heroPickBrand')||{}).value||'';
-      const models=[...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
-      msel.innerHTML='<option value="">דגם</option>'+models.map(m=>'<option>'+m+'</option>').join('');
+      const panel=document.getElementById('heroModelPanel'); if(!panel) return;
+      const selB=window._heroSelBrands||[];
+      const models=[...new Set(cars.filter(c=>!selB.length||selB.includes(c.brand)).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      window._heroSelModels=(window._heroSelModels||[]).filter(m=>models.includes(m));
+      panel.innerHTML = models.length ? models.map(m=>{ const v=m.replace(/"/g,'&quot;'); const ch=window._heroSelModels.includes(m)?'checked':''; return '<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="'+v+'" '+ch+' onchange="onHeroModelCheck()" style="width:16px;height:16px;accent-color:#D4A017"> '+m+'</label>'; }).join('') : '<div style="padding:10px;color:#9ca3af;font-size:13px">בחר יצרן קודם</div>';
+      updateHeroModelLabel();
     }
+    function onHeroModelCheck(){ const p=document.getElementById('heroModelPanel'); if(!p)return; window._heroSelModels=[...p.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value); updateHeroModelLabel(); }
+    function updateHeroModelLabel(){ const btn=document.getElementById('heroModelBtn'); if(!btn)return; const n=(window._heroSelModels||[]).length; btn.textContent=(n===0?'דגם':(n===1?window._heroSelModels[0]:(n+' דגמים')))+' ▾'; }
+    function toggleHeroModelPanel(e){ if(e){e.stopPropagation();} const p=document.getElementById('heroModelPanel'); if(p)p.classList.toggle('hidden'); }
     function heroPickGo(){
       const brand=(document.getElementById('heroPickBrand')||{}).value||'';
       const model=(document.getElementById('heroPickModel')||{}).value||'';
@@ -2511,12 +2544,12 @@ display:none !important;
     // חיפוש מורחב מדף הבית - מעביר לקטלוג עם כל הסינונים
     function heroSearchFull(){
       const g=function(id){return (document.getElementById(id)||{}).value||'';};
-      const b=g('heroPickBrand'),m=g('heroPickModel'),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
+      const bArr=(window._heroSelBrands||[]),mArr=(window._heroSelModels||[]),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
-        s('filterBrand',b);
-        window._selModels = m ? [m] : []; if(typeof populateModels==='function') populateModels();
+        window._selBrands = bArr.slice(); if(typeof populateBrands==='function') populateBrands();
+        window._selModels = mArr.slice(); if(typeof populateModels==='function') populateModels();
         window._selEngines = eArr.slice(); if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
         window._selCats = cArr.slice();
         const cb=document.getElementById('filterCatBtn'), cp=document.getElementById('filterCatPanel');
@@ -2530,7 +2563,7 @@ display:none !important;
     function onBrandChange(){ populateModels(); filterCatalog(); }
     function filterCatalog(){
       const search = (document.getElementById('searchInput')||{}).value||'';
-      const brand = (document.getElementById('filterBrand')||{}).value||'';
+      const selBrands = window._selBrands || [];
       const selModels = window._selModels || [];
       const selCats = window._selCats || [];
       const selEngines = window._selEngines || [];
@@ -2538,11 +2571,11 @@ display:none !important;
       const priceMax = Number((document.getElementById('filterPriceMax')||{}).value||0);
       const monthlyRange = (document.getElementById('filterMonthly')||{}).value||'';
       const enriched = cars.map(enrich);
-      const anyFilter = search || brand || selModels.length || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
+      const anyFilter = search || selBrands.length || selModels.length || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
       const catMatch = (c,cat)=> cat==='7 מקומות' ? is7Seats(c) : ((c.category||'').includes(cat) || ((c.category||'').length>0 && cat.indexOf(c.category)>=0));
       const filtered = enriched.filter(c=>{
         const matchSearch = !search || (c.brand+' '+c.model).toLowerCase().includes(search.toLowerCase());
-        const matchBrand = !brand || c.brand === brand;
+        const matchBrand = !selBrands.length || selBrands.includes(c.brand);
         const matchModel = !selModels.length || selModels.includes(c.model);
         const matchCat = !selCats.length || selCats.some(cat=>catMatch(c,cat));
         const matchEngine = !selEngines.length || selEngines.includes(engineType(c));
