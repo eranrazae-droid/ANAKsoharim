@@ -93,7 +93,6 @@ exports.handler = async (event) => {
         const m = mapFields(lead.field_data);
         const summaryParts = [];
         if (m.email) summaryParts.push('מייל: '+m.email);
-        if (lead.ad_name) summaryParts.push('מודעה: '+lead.ad_name);
         const row = {
           name: m.name || 'ליד מפייסבוק',
           phone: m.phone || '',
@@ -101,6 +100,7 @@ exports.handler = async (event) => {
           source: 'פייסבוק',
           action: '📩 ליד מפייסבוק',
           status: 'פתוח',
+          interest_cars: String(lead.ad_name||'').trim(),
           summary: summaryParts.join(' | '),
           created_at: lead.created_time ? new Date(lead.created_time).toISOString() : new Date().toISOString()
         };

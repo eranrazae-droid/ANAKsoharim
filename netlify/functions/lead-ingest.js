@@ -39,8 +39,8 @@ exports.handler = async (event) => {
 
   const summaryParts = [];
   if (p.email) summaryParts.push('מייל: '+p.email);
-  if (p.car) summaryParts.push('מתעניין ב: '+p.car);
   if (p.note) summaryParts.push(String(p.note));
+  const carName = String(p.car||p.campaign||p.ad_name||p.form_name||'').trim();
 
   const row = {
     name: name || 'ליד מפייסבוק',
@@ -49,6 +49,7 @@ exports.handler = async (event) => {
     source: String(p.source||'פייסבוק').trim(),
     action: '📩 ליד מפייסבוק',
     status: 'פתוח',
+    interest_cars: carName,
     summary: summaryParts.join(' | '),
     created_at: new Date().toISOString()
   };
