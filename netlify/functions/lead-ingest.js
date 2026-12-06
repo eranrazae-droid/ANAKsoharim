@@ -54,6 +54,18 @@ exports.handler = async (event) => {
   };
 
   const auth = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, Prefer: 'return=minimal' };
+  // מניעת כפילות: אם אותו טלפון כבר נכנס ב-15 הדקות האחרונות - לא מכניסים שוב
+  if (phone) {
+    try {
+      const since = new Date(Date.now() - 15*60*1000).toISOString();
+      const dupUrl = SB_URL+'/rest/v1/leads?select=id&phone=eq.'+encodeURIComponent(phone)+'&created_at=gt.'+encodeURIComponent(since)+'&limit=1';
+      const dres = await httpsReq('GET', dupUrl, { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY });
+      let arr = []; try { arr = JSON.parse(dres.body||'[]'); } catch(e){}
+      if (Array.isArray(arr) && arr.length) {
+        return { statusCode:200, headers:H, body:JSON.stringify({ok:true, deduped:true}) };
+      }
+    } catch(e){ /* אם הבדיקה נכשלת - ממשיכים להכניס */ }
+  }
   try {
     const ins = await httpsReq('POST', SB_URL+'/rest/v1/leads', auth, row);
     if (ins.status >= 200 && ins.status < 300) {

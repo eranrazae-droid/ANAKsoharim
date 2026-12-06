@@ -104,6 +104,16 @@ exports.handler = async (event) => {
           summary: summaryParts.join(' | '),
           created_at: lead.created_time ? new Date(lead.created_time).toISOString() : new Date().toISOString()
         };
+        // מניעת כפילות: אותו טלפון ב-15 הדקות האחרונות
+        if (row.phone) {
+          try {
+            const since = new Date(Date.now() - 15*60*1000).toISOString();
+            const dupUrl = SB_URL+'/rest/v1/leads?select=id&phone=eq.'+encodeURIComponent(row.phone)+'&created_at=gt.'+encodeURIComponent(since)+'&limit=1';
+            const dres = await httpsReq('GET', dupUrl, { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY });
+            let arr = []; try { arr = JSON.parse(dres.body||'[]'); } catch(e){}
+            if (Array.isArray(arr) && arr.length) continue;
+          } catch(e){}
+        }
         const ins = await httpsReq('POST', SB_URL+'/rest/v1/leads', auth, row);
         if (ins.status >= 200 && ins.status < 300) inserted++;
       } catch (e) { /* ממשיכים ללידים הבאים */ }
