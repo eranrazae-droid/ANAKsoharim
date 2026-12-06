@@ -3330,6 +3330,17 @@
       '<input id="epphone_'+id+'" type="text" value="'+_esc(p.phone||'')+'" placeholder="נייד" style="padding:7px;border:1px solid var(--line);border-radius:8px">'+
       srcSel+
       '<input id="epnote_'+id+'" type="text" value="'+_esc((p.note||'').replace(/\s*\|\s*מקור:.*$/,''))+'" placeholder="הערה" style="padding:7px;border:1px solid var(--line);border-radius:8px">'+
+      '<div style="grid-column:1/3;display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px">'+
+        '<span style="font-size:12px;color:var(--muted);font-weight:800">➕ הוסף עמלה לסכום:</span>'+
+        '<button type="button" onclick="addCommToPay('+id+',1000,\'עמלת מכירה\')" class="btn btn-sm" style="background:#eef2ff;color:#4338ca;border:none">🚗 מכירה 1000</button>'+
+        '<button type="button" onclick="addCommToPay('+id+',1000,\'עמלת טרייד-אין\')" class="btn btn-sm" style="background:#eef2ff;color:#4338ca;border:none">🔄 טרייד 1000</button>'+
+        '<button type="button" onclick="addCommToPay('+id+',100,\'עמלת ביטוח\')" class="btn btn-sm" style="background:#eef2ff;color:#4338ca;border:none">🛡️ ביטוח 100</button>'+
+      '</div>'+
+      '<div style="grid-column:1/3;display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px">'+
+        '<span style="font-size:12px;font-weight:800;color:#15803d">💰 עמלת מימון (0.5%) · סכום מימון:</span>'+
+        '<input id="epfin_'+id+'" type="number" placeholder="0" style="width:120px;padding:6px 8px;border:1px solid var(--line);border-radius:8px">'+
+        '<button type="button" onclick="addFinToPay('+id+')" class="btn btn-sm" style="background:#16a34a;color:#fff;border:none">➕ הוסף מימון</button>'+
+      '</div>'+
       '<div style="grid-column:1/3;display:flex;gap:8px;justify-content:flex-end">'+
         '<button onclick="savePayEdit('+id+')" class="btn btn-sm" style="background:#16a34a;color:#fff;border:none">💾 שמור</button>'+
         '<button onclick="renderPay()" class="btn btn-sm" style="background:#f1f5f9;color:#475569;border:none">ביטול</button>'+
@@ -3355,6 +3366,24 @@
       }
     } }catch(e){ console.warn('pay edit', e); }
     toast&&toast('הרשומה עודכנה ✓'); loadPay();
+  }
+  // הוספת עמלה קבועה לסכום בחלון העריכה (מכירה/טרייד/ביטוח)
+  function addCommToPay(id, amt, label){
+    const amtEl=document.getElementById('epamt_'+id); if(!amtEl) return;
+    amtEl.value=(Number(amtEl.value)||0)+Number(amt);
+    const noteEl=document.getElementById('epnote_'+id); if(noteEl) noteEl.value=((noteEl.value||'')+(noteEl.value?' + ':'')+label+' '+Number(amt).toLocaleString('en-US')+'₪').trim();
+    toast&&toast('✅ נוספה '+label+': '+Number(amt).toLocaleString('en-US')+'₪ (לחץ 💾 שמור)');
+  }
+  // הוספת עמלת מימון (0.5% מסכום המימון) לסכום בחלון העריכה
+  function addFinToPay(id){
+    const fin=Number((document.getElementById('epfin_'+id)||{}).value)||0;
+    if(fin<=0){ toast&&toast('⚠️ הזן סכום מימון'); return; }
+    const comm=Math.round(fin*0.005);
+    const amtEl=document.getElementById('epamt_'+id); if(!amtEl) return;
+    amtEl.value=(Number(amtEl.value)||0)+comm;
+    const noteEl=document.getElementById('epnote_'+id); if(noteEl) noteEl.value=((noteEl.value||'')+(noteEl.value?' + ':'')+'מימון '+fin.toLocaleString('en-US')+' (עמלה '+comm+'₪)').trim();
+    const f=document.getElementById('epfin_'+id); if(f) f.value='';
+    toast&&toast('✅ נוספה עמלת מימון: '+comm+'₪ (לחץ 💾 שמור)');
   }
   // גרף הכנסות לפי חודשים (שנה נבחרת) ולפי שנים
   function renderPayChart(){
