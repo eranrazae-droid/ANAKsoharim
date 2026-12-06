@@ -2860,6 +2860,10 @@ async function _washParseInvoice(file) {
 async function _washParseInvoiceImage(file) {
   if (!window.Tesseract) throw new Error('ocr not loaded');
   const url = await _fileToDataUrl(file);
+  /* הקריאה תמיד ברוחב של כ-1800 נקודות: צילום מהטלפון (4000 נקודות) שהוגדל
+     פי 3 היה ענק מדי לעיבוד במכשיר ויצא משובש; צילום קטן מוגדל עד פי 3. */
+  const im0 = await _loadImg(url);
+  const fit = Math.max(0.3, Math.min(3, 1800 / Math.max(1, im0.width)));
   /* קריאה אחת: עברית+ספרות, בהגדלה פי 3 (צילום מסך מהטלפון קטן ועקום מעט).
      שתי עמודות מספרים צמודות נקראות לפעמים כמילה אחת ("65.002,210.00") —
      מפרקים אותן לפי מבנה של סכום (ספרות, נקודה, שתי ספרות). */
@@ -2892,7 +2896,7 @@ async function _washParseInvoiceImage(file) {
     hs.sort((a, b) => a - b);
     return { items, tol: Math.max(6, (hs[Math.floor(hs.length / 2)] || 20) * 0.55) };
   };
-  const A = toItems(await read('heb+eng', 3));
+  const A = toItems(await read('heb+eng', fit));
   if (!A.items.length) return { noText: true, fromImage: true };
   const inv = _washInvFromItems(A.items, A.tol, true);
   inv.fromImage = true;
@@ -2900,7 +2904,7 @@ async function _washParseInvoiceImage(file) {
   // בדיקת שורות: כמות × מחיר = סה״כ. שורה שלא מסתדרת נקראת שוב בספרות בלבד
   const ok = l => l.qty != null && l.unit != null && l.total != null && Math.abs(l.qty * l.unit - l.total) < 0.6;
   if (inv.lines.some(l => !ok(l))) {
-    const B = toItems(await read('eng', 3, '0123456789.,%'));
+    const B = toItems(await read('eng', fit, '0123456789.,%'));
     const rowsB = {};
     for (const it of B.items) if (/^[\d,]+\.\d{2}$/.test(it.s)) {
       const k = Object.keys(rowsB).find(k => Math.abs(k - it.y) <= B.tol);
@@ -2924,17 +2928,36 @@ async function _washParseInvoiceImage(file) {
     const byPrice = Object.keys(_WASH_PRICES).filter(t => Number(_WASH_PRICES[t]) === l.unit);
     if (byPrice.length === 1 && (!l.type || Number(_WASH_PRICES[l.type]) !== l.unit)) l.type = byPrice[0];
   }
-  // סיכומים: מה שנקרא נבדק מול החשבון; מה שלא נקרא מחושב מהשורות
-  const sum = Math.round(inv.lines.reduce((t, l) => t + (l.total || 0), 0) * 100) / 100;
-  if (inv.lines.length && inv.lines.every(ok)) {
-    if (inv.beforeVat !== sum) inv.beforeVat = sum;
-    const after = Math.round((sum - (inv.discount || 0)) * 100) / 100;
-    if (inv.afterDiscount !== after) inv.afterDiscount = after;
-    const vat = Math.round(after * _WASH_VAT * 100) / 100;
-    if (inv.vat == null || Math.abs(inv.vat - vat) > 1) inv.vat = vat;
-    const grand = Math.round((after + inv.vat) * 100) / 100;
-    if (inv.grand == null || Math.abs(inv.grand - grand) > 1) inv.grand = grand;
+  /* סיכומים: כל סכום שנקרא "מצביע" על הסכום לפני מע״מ — ישירות, דרך המע״מ
+     (÷18%), דרך סה״כ לתשלום (÷1.18), ודרך סכום השורות. מתקבל רק סכום ששתי
+     קריאות לפחות מסכימות עליו; ממנו מחושבים כל השאר. אחרת — מסומן כלא ודאי. */
+  const r2 = v => Math.round(v * 100) / 100;
+  const disc = inv.discount || 0;
+  const votes = [];
+  if (inv.lines.length && inv.lines.every(ok)) votes.push(r2(inv.lines.reduce((t, l) => t + l.total, 0)));
+  if (inv.beforeVat) votes.push(inv.beforeVat);
+  if (inv.afterDiscount) votes.push(r2(inv.afterDiscount + disc));
+  if (inv.vat) votes.push(r2(inv.vat / _WASH_VAT + disc));
+  if (inv.grand) votes.push(r2(inv.grand / (1 + _WASH_VAT) + disc));
+  // סכום שנקרא קטוע ("3.42" מתוך 3,420.00) תומך בסכום המלא שהוא תחילתו
+  const dg = v => String(Math.round(v * 100)).replace(/0+$/, '');
+  const agree = (v, w) => Math.abs(v - w) <= 1 || (dg(w).length >= 2 && dg(v).startsWith(dg(w)));
+  const lineMax = Math.max(0, ...inv.lines.filter(ok).map(l => l.total));
+  let base = null, best = 1;
+  for (const v of votes) {
+    if (v < 50 || v + 1 < lineMax) continue;            // לא סביר לחשבונית שטיפה
+    const n = votes.filter(w => agree(v, w)).length;
+    if (n > best || (n === best && base != null && v > base)) { best = n; base = v; }
   }
+  if (base != null) {
+    // הסכום המדויק: עדיפות לקריאה ישירה שמתאימה, אחרת סכום השורות
+    const exact = [inv.beforeVat, inv.afterDiscount != null ? r2(inv.afterDiscount + disc) : null].find(v => v != null && Math.abs(v - base) <= 1);
+    base = exact ?? base;
+    inv.beforeVat = base;
+    inv.afterDiscount = r2(base - disc);
+    inv.vat = r2(inv.afterDiscount * _WASH_VAT);
+    inv.grand = r2(inv.afterDiscount + inv.vat);
+  } else inv.uncertain = true;
   inv.lines.forEach(l => { delete l.y; });
   return inv;
 }
@@ -3209,7 +3232,7 @@ function _washChkRender() {
   }
   const inv = _washChk.inv;
   if (step === 2) {
-    box.innerHTML = '<div class="wchk-wrap">' + err + `<div style="background:#f0fdf4;border:2px solid #86efac;border-radius:12px;padding:10px 13px;font-size:13px;font-weight:800;color:#166534;margin-bottom:14px">✅ החשבונית נקראה${inv.number ? ' · ' + esc(inv.number) : ''} · ${_washMoney(inv.grand || 0)} כולל מע״מ</div>` +
+    box.innerHTML = '<div class="wchk-wrap">' + err + `<div style="background:#f0fdf4;border:2px solid #86efac;border-radius:12px;padding:10px 13px;font-size:13px;font-weight:800;color:#166534;margin-bottom:14px">✅ החשבונית נקראה${inv.number ? ' · ' + esc(inv.number) : ''} · ${_washMoney(inv.grand || 0)} כולל מע״מ${inv.uncertain ? '<div style="color:#b45309;margin-top:4px">⚠️ הסכומים בצילום לא נקראו בוודאות — בדוק מול החשבונית, או צלם שוב ישר ומקרוב</div>' : ''}</div>` +
       `<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.6;margin-bottom:14px;text-align:center">שלב שני: העלה את הפתקים שקיבלת מהשטיפה<br><span style="font-size:12.5px;color:var(--muted);font-weight:700">קובץ PDF אחד או כמה תמונות — כל עמוד הוא פתק</span></div>` +
       big('#6366f1', '📂 בחר את הפתקים', 'washCheckScan', 'application/pdf,image/*', true) + back + '</div>';
     return;
