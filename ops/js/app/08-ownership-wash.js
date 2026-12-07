@@ -2815,7 +2815,8 @@ window.openWashCheck = openWashCheck;
 
 // סוג שטיפה לפי תיאור השורה בחשבונית ("פנימי +חיצוני" ← "חיצוני + פנימי")
 function _washInvType(desc) {
-  const d = String(desc || '');
+  // בסריקה אות נקראת לפעמים לא נכון ("היצוני", "פנימו") — מנרמלים לפני הזיהוי
+  const d = String(desc || '').replace(/[חה]יצונ[יו]?/g, 'חיצוני').replace(/פנימ[יו]?/g, 'פנימי');
   const out = d.includes('חיצוני'), inn = d.includes('פנימי');
   if (out && inn && d.includes('ידני')) return 'חיצוני ידני + פנימי';
   if (out && inn) return 'חיצוני + פנימי';
@@ -2850,7 +2851,23 @@ async function _washParseInvoice(file) {
     const tc = await (await pdf.getPage(p)).getTextContent();
     for (const it of tc.items) if (String(it.str).trim()) items.push({ s: String(it.str).trim(), x: it.transform[4], y: it.transform[5] + (p - 1) * -2000 });
   }
-  if (!items.length) return { noText: true };
+  if (!items.length) {
+    /* PDF סרוק — תמונה בתוך הקובץ, בלי טקסט. כל עמוד הופך לתמונה ועובר
+       בדיוק את הקריאה של צילום. שורות מכל העמודים, סיכומים מהעמוד שיש בו. */
+    const pages = await _pdfFileToImages(file);
+    let out = null;
+    for (const url of pages) {
+      const inv = await _washParseInvoiceUrl(url);
+      if (inv.noText) continue;
+      if (!out) { out = inv; continue; }
+      out.lines.push(...inv.lines);
+      for (const k of ['beforeVat', 'discount', 'afterDiscount', 'vat', 'grand', 'number', 'date', 'period'])
+        if (inv[k] != null && inv[k] !== '') out[k] = out[k] || inv[k];
+      if (inv.uncertain) out.uncertain = true;
+    }
+    if (out) out.scanned = true;
+    return out || { noText: true, fromImage: true };
+  }
   return _washInvFromItems(items, 4);
 }
 
@@ -2858,8 +2875,11 @@ async function _washParseInvoice(file) {
    הציר האנכי הפוך (בתמונה y גדל כלפי מטה), והסובלנות לשורה נגזרת מגובה
    האותיות. גרשיים מעוצבים מנורמלים לגרשיים רגילים, כמו ב-PDF. */
 async function _washParseInvoiceImage(file) {
+  return _washParseInvoiceUrl(await _fileToDataUrl(file));
+}
+
+async function _washParseInvoiceUrl(url) {
   if (!window.Tesseract) throw new Error('ocr not loaded');
-  const url = await _fileToDataUrl(file);
   /* הקריאה תמיד ברוחב של כ-1800 נקודות: צילום מהטלפון (4000 נקודות) שהוגדל
      פי 3 היה ענק מדי לעיבוד במכשיר ויצא משובש; צילום קטן מוגדל עד פי 3. */
   const im0 = await _loadImg(url);
@@ -3038,11 +3058,12 @@ async function washCheckInvoice(input) {
   try {
     const inv = await _washParseInvoice(f);
     // צילום מהטלפון שוקל כמה מגה — מוקטן, כדי שיישמר בארכיון יחד עם התשלום
-    const fileData = inv.fromImage ? await compressToBase64(f, 1800, 0.72) : await _fileToDataUrl(f);
+    const photo = inv.fromImage && !inv.scanned;   // PDF סרוק נשמר כמו שהוא
+    const fileData = photo ? await compressToBase64(f, 1800, 0.72) : await _fileToDataUrl(f);
     if (inv.noText || !inv.lines || !inv.lines.length) { _washChk = null; _washChkMsg = inv.fromImage
       ? 'לא הצלחתי לקרוא את התמונה. צלם שוב ישר ומקרוב, באור טוב, או העלה את קובץ ה-PDF המקורי.'
       : 'לא הצלחתי לקרוא את החשבונית. יש להעלות את קובץ ה-PDF המקורי שהתקבל מהשטיפה, או תמונה ברורה שלה.'; }
-    else _washChk = { inv, file: { name: f.name || (inv.fromImage ? 'חשבונית.jpg' : 'חשבונית.pdf'), mime: inv.fromImage ? 'image/jpeg' : (f.type || 'application/pdf'), data: fileData } };
+    else _washChk = { inv, file: { name: f.name || (photo ? 'חשבונית.jpg' : 'חשבונית.pdf'), mime: photo ? 'image/jpeg' : (f.type || 'application/pdf'), data: fileData } };
   } catch (e) { console.error(e); _washChk = null; _washChkMsg = 'לא הצלחתי לקרוא את הקובץ. נסה שוב עם ה-PDF המקורי.'; }
   _wckSave();
   _washChkRender();
