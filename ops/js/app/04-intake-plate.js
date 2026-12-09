@@ -1492,6 +1492,7 @@ function openDriverIntake(id) {
   const hasLocalChecks = Object.keys(localChecks).length > 0;
   restoreIntakeDraft(id);
   openModal('modal-driver-intake');
+  _diArmSubmit();
   /* סנכרון בין מכשירים: מה שנשמר בשרת מנצח כשהוא חדש יותר ממה שיש
      במכשיר הזה. כך קליטה שנהג התחיל בטלפון שלו נפתחת מלאה — כולל
      התמונות — גם כשנכנסים אליה ממכשיר אחר. */
@@ -1566,6 +1567,28 @@ const _ciLabels = {
   'c-sunroof':'גג נפתח','c-upholstery':'ריפודים','c-mats':'סט שטיחים מלא ותקין','c-steering':'הגה – קילופים'
 };
 const _photoKeys = ['c-battery-original','c-oil','c-coolant','c-safety','c-safety-jack','c-lights-break','c-glass-break','c-bulbs','c-tires','c-glove','c-windows','c-mirrors','c-ac','c-ac-noise','c-dashboard','c-sunroof','c-upholstery','c-mats','c-steering'];
+
+/* כפתור השליחה עובד בלחיצה אחת גם כשהמקלדת פתוחה. בטלפון, לחיצה ראשונה
+   כשמקלדת פתוחה רק סגרה את המקלדת: המסך זז והלחיצה לא הגיעה לכפתור.
+   אותו פתרון כמו בכפתור "הבא" של הפחח: המגע לא לוקח מיקוד, והשליחה רצה
+   בסוף המגע (אם האצבע לא גללה). לחיצת עכבר רגילה ממשיכה דרך click. */
+function _diArmSubmit() {
+  const b = document.querySelector('#modal-driver-intake .btn-submit');
+  if (!b || b._armed) return;
+  b._armed = true;
+  let st = null;
+  b.addEventListener('mousedown', e => e.preventDefault());
+  b.addEventListener('touchstart', e => { const t = e.touches[0]; st = t ? { x: t.clientX, y: t.clientY } : null; e.preventDefault(); }, { passive: false });
+  b.addEventListener('touchend', e => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    const moved = !st || !t || Math.hypot(t.clientX - st.x, t.clientY - st.y) > 12;
+    st = null;
+    if (moved) return;
+    try { document.activeElement && document.activeElement.blur && document.activeElement.blur(); } catch (er) {}
+    submitDriverIntake();
+  }, { passive: false });
+}
 
 async function submitDriverIntake() {
   if (!_currentIntakeId) { showToast('שגיאה: אין קליטה פתוחה'); return; }

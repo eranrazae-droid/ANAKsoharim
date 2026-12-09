@@ -462,6 +462,7 @@ async function openManagerIntakeLive(id) {
   if (submitBtn) submitBtn.style.display = '';
 
   openModal('modal-driver-intake');
+  _diArmSubmit();
   // track manager edits — signal ensures old listeners are removed on next intake open
   document.querySelectorAll('#modal-driver-intake textarea, #di-km, #di-code, #di-notes').forEach(el => {
     el.addEventListener('input', () => {
