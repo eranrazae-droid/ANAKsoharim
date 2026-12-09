@@ -3340,6 +3340,43 @@ async function _pkResolvePlates(parsed, setSpan) {
   }
 }
 
+
+/* ── קריאת מסמך בבינה מלאכותית (בשרת) ─────────────────────────────
+   הצילום מוקטן ונשלח לפונקציה aiReadDoc, שמחזירה טבלה מסודרת. PDF נשלח
+   כמו שהוא. אם השרת לא זמין — הקורא מקבל שגיאה וחוזר לקריאה הישנה. */
+async function _aiReadDoc(kind, files) {
+  const parts = [];
+  for (const file of [].concat(files)) {
+    if (/pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '')) parts.push({ mime: 'application/pdf', data: (await _fileToDataUrl(file)).split(',')[1] });
+    else parts.push({ mime: 'image/jpeg', data: (await compressToBase64(file, 2200, 0.85)).split(',')[1] });
+  }
+  const { getFunctions, httpsCallable } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js");
+  const fns = getFunctions(window._app, 'europe-west1');
+  const call = httpsCallable(fns, 'aiReadDoc', { timeout: 180000 })({ kind, files: parts }).then(r => r.data);
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ai timeout')), 185000));
+  return Promise.race([call, timeout]);
+}
+window._aiReadDoc = _aiReadDoc;
+
+// שורת רכב מהקריאה החכמה → אותו מבנה שהקריאה הישנה מייצרת
+function _pkFromAi(r) {
+  const plate = String(r.plate || '').replace(/\D/g, '');
+  let city = String(r.city || '').trim(), address = String(r.address || '').replace(/["״׳']/g, '').trim();
+  if (city && typeof _fuzzyMatchCity === 'function') {
+    const mc = _fuzzyMatchCity(_expandCityAbbr(city));
+    if (mc.city && mc.adj !== undefined && mc.adj < 0.4) city = mc.city;
+  } else if (!city && address && typeof _fuzzyMatchCity === 'function') {
+    const mc = _fuzzyMatchCity(_expandCityAbbr(address));
+    if (mc.city && mc.adj !== undefined && mc.adj < 0.4) { city = mc.city; address = (mc.rest || '').replace(/["״׳']/g, '').trim(); }
+  }
+  const contact = [String(r.contact || '').trim(), String(r.phone || '').replace(/[^\d]/g, '')].filter(Boolean).join(' ');
+  return {
+    plate, type: '', year: /^(19|20)\d\d$/.test(String(r.year || '')) ? String(r.year) : '',
+    color: String(r.color || '').trim(), km: r.km ? _fmtKm(String(r.km).replace(/\D/g, '')) : '',
+    test: String(r.test || '').trim(), contact, city, address, _aiUncertain: !!r.uncertain,
+  };
+}
+
 async function extractTextFromImage(input) {
   const file = input.files[0];
   if (!file) return;
@@ -3358,6 +3395,28 @@ async function extractTextFromImage(input) {
 
   try {
     const setSpan = t => { const s = document.getElementById('freetext-img-loading').querySelector('span'); if (s) s.textContent = t; };
+
+    /* קודם — קריאה חכמה בשרת. עמידה לצילום מסובב, עקום, צל וצילום מסך.
+       אם היא נכשלת או לא זמינה — ממשיכים לקריאה הישנה שלמטה. */
+    try {
+      setSpan('🤖 קורא את הרשימה…');
+      const ai = await _aiReadDoc('pickup', file);
+      const parsed = ((ai && ai.cars) || []).map(_pkFromAi).filter(c => c.plate.length === 7 || c.plate.length === 8);
+      if (parsed.length) {
+        document.getElementById('freetext-pickup-input').value = (ai.cars || []).map(c => c.raw || [c.plate, c.year, c.km, c.city, c.address].filter(Boolean).join(' ')).join('\n');
+        _freetextParsed = parsed;
+        const warn = [];
+        if (ai.stated_count && Number(ai.stated_count) !== parsed.length) warn.push(`בדף כתוב ${ai.stated_count} רכבים, נקראו ${parsed.length}`);
+        const unc = parsed.filter(c => c._aiUncertain).map(c => c.plate);
+        if (unc.length) warn.push(`ספרה לא ברורה במספר: ${unc.join(', ')}`);
+        if (ai.notes) warn.push(ai.notes);
+        if (warn.length) showToast('⚠️ ' + warn.join(' · ') + ' — בדוק', 12000);
+        setSpan('⏳ מושך נתוני רכבים... 0%');
+        await _fetchGovDataForAll(pct => setSpan(`⏳ מושך נתוני רכבים... ${pct}%`));
+        document.getElementById('freetext-img-loading').style.display = 'none';
+        return;
+      }
+    } catch (e) { console.warn('[AI] pickup read failed — falling back to OCR', e); }
 
     // Prepare canvas: upscale + grayscale + Otsu binarize, and detect row bands to slice by
     const prepAndSlice = (file, photo) => new Promise(res => {

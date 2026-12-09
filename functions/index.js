@@ -3097,3 +3097,95 @@ exports.vehicleAI = onRequest({ cors: true, region: "europe-west1", timeoutSecon
     return res.status(500).json({ error: "failed" });
   }
 });
+
+/* ═══════════════════════════════════════════════════════════════════
+   קריאת מסמכים בבינה מלאכותית (Claude)
+   רשימות איסוף, חשבוניות וכד׳ — צילום, צילום מסך או PDF. במקום זיהוי
+   אותיות וניחוש עמודות, המודל קורא את המסמך ומחזיר טבלה לפי תבנית קבועה.
+   הבדיקות באפליקציה (מרשם הרכב, סכומים) נשארות אחרי הקריאה.
+   המפתח שמור ב-Secret Manager (ANTHROPIC_API_KEY) ונקרא בזמן ריצה.
+═══════════════════════════════════════════════════════════════════ */
+const _AnthMod = require("@anthropic-ai/sdk");
+const Anthropic = _AnthMod.default || _AnthMod;
+let _anthClient = null;
+async function _anthropic() {
+  if (_anthClient) return _anthClient;
+  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "anak-soharim";
+  const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
+  const sm = google.secretmanager({ version: "v1", auth });
+  const r = await sm.projects.secrets.versions.access({ name: `projects/${project}/secrets/ANTHROPIC_API_KEY/versions/latest` });
+  const key = Buffer.from(r.data.payload.data, "base64").toString("utf8").trim();
+  _anthClient = new Anthropic({ apiKey: key });
+  return _anthClient;
+}
+
+const _S = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
+const _str = { type: "string" };
+const _intOrNull = { anyOf: [{ type: "integer" }, { type: "null" }] };
+
+const _AI_DOCS = {
+  pickup: {
+    prompt: `זה מסמך של רשימת רכבים לאיסוף (טבלה), של מגרש רכבים בישראל. הוא יכול להיות צילום מסובב, עקום, צילום מסך או סריקה.
+חלץ את כל שורות הרכבים בטבלה — כל שורה היא רכב אחד. אל תדלג על אף שורה, ואל תמציא שורות.
+לכל רכב:
+- plate: מספר הרישוי — 7 או 8 ספרות בלבד, בלי מקפים או רווחים. אם ספרה לא ברורה, תן את הקריאה הסבירה ביותר וסמן uncertain=true.
+- maker, model: יצרן ודגם כפי שכתובים (מותר ריק).
+- year: שנת הרכב (4 ספרות) — לא שנה מתוך תאריך טסט, ולא נפח מנוע.
+- km: הקילומטראז׳ כספרות בלבד (90,510 → "90510"). לא נפח מנוע (1995, 1580 וכד׳).
+- color, test (תאריך טסט אם יש), contact (שם איש קשר), phone (טלפון בספרות).
+- city: העיר שממנה אוספים את הרכב, ו-address: הרחוב/המקום (שם עסק, מוסך, סוכנות). אם כתוב רק מקום בלי עיר — שים אותו ב-address.
+- raw: כל הטקסט של השורה כפי שהוא, לבקרה.
+stated_count: אם במסמך כתוב כמה רכבים יש (למשל "12 מצבת רכב") — המספר; אחרת null.
+notes: הערה קצרה בעברית אם משהו במסמך לא היה קריא, אחרת ריק.`,
+    schema: _S({
+      cars: { type: "array", items: _S({
+        plate: _str, uncertain: { type: "boolean" }, maker: _str, model: _str, year: _str, km: _str,
+        color: _str, test: _str, contact: _str, phone: _str, city: _str, address: _str, raw: _str,
+      }) },
+      stated_count: _intOrNull,
+      notes: _str,
+    }),
+  },
+};
+
+exports.aiReadDoc = onCall({ region: USERS_REGION, timeoutSeconds: 300, memory: "512MiB" }, async (req) => {
+  if (!req.auth?.uid) throw new HttpsError("unauthenticated", "נדרשת התחברות");
+  const { kind, files } = req.data || {};
+  const spec = _AI_DOCS[kind];
+  if (!spec) throw new HttpsError("invalid-argument", "סוג מסמך לא מוכר");
+  if (!Array.isArray(files) || !files.length || files.length > 6) throw new HttpsError("invalid-argument", "קבצים חסרים");
+  let total = 0;
+  const content = [];
+  for (const f of files) {
+    const mime = String(f?.mime || ""), data = String(f?.data || "");
+    total += data.length;
+    if (!data || total > 20 * 1024 * 1024) throw new HttpsError("invalid-argument", "קובץ גדול מדי");
+    if (mime === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data } });
+    else if (/^image\/(jpeg|png|webp|gif)$/.test(mime)) content.push({ type: "image", source: { type: "base64", media_type: mime, data } });
+    else throw new HttpsError("invalid-argument", "סוג קובץ לא נתמך");
+  }
+  content.push({ type: "text", text: spec.prompt });
+  try {
+    const client = await _anthropic();
+    const resp = await client.beta.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: { type: "json_schema", schema: spec.schema } },
+      messages: [{ role: "user", content }],
+    });
+    if (resp.stop_reason === "refusal") throw new HttpsError("failed-precondition", "המסמך לא נקרא");
+    if (resp.stop_reason === "max_tokens") throw new HttpsError("resource-exhausted", "המסמך ארוך מדי");
+    const text = resp.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+    const out = JSON.parse(text);
+    console.log("aiReadDoc", { kind, uid: req.auth.uid, files: files.length, in: resp.usage?.input_tokens, out: resp.usage?.output_tokens, model: resp.model });
+    return out;
+  } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    if (e instanceof Anthropic.RateLimitError) throw new HttpsError("resource-exhausted", "עומס — נסה שוב בעוד דקה");
+    if (e instanceof Anthropic.AuthenticationError) { _anthClient = null; throw new HttpsError("failed-precondition", "מפתח לא תקין"); }
+    console.error("aiReadDoc", e?.status, e?.message);
+    throw new HttpsError("internal", "הקריאה נכשלה");
+  }
+});
