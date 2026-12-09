@@ -2695,8 +2695,10 @@ function _msRenderRoll() {
   if (!box) return;
   const now = new Date();
   if (!_msPresent) {
-    // ברירת מחדל: כולם, פרט לאיתי בשבוע שהוא לא עובד
-    _msPresent = _MS_DRIVERS.filter(d => d !== 'איתי' || _msItayWorks(now));
+    // חלוקה מחדש באותו יום מתחילה ממי שסומן כבר היום; אחרת — כולם, פרט לאיתי בשבוע שהוא לא עובד
+    _msPresent = (_msToday && _msToday.day === _msDayKey() && Array.isArray(_msToday.present) && _msToday.present.length)
+      ? _msToday.present.slice()
+      : _MS_DRIVERS.filter(d => d !== 'איתי' || _msItayWorks(now));
   }
   const third = _msThirdOf(now);
   const plan = _msPlanFor(_msPresent, now);
@@ -2754,7 +2756,9 @@ async function msRollConfirm() {
       [d, list.map(x => ({ spot: x.spot }))])),
     createdAt: new Date().toISOString(), createdBy: currentUser.name,
   };
-  await window._setDoc(_docRef('morning_starts', payload.day), payload, { merge: true });
+  /* החלוקה של היום נכתבת מחדש במלואה. מיזוג השאיר בשמירה את החלק של נהג
+     שהוצא בחלוקה מחדש (למשל גיל 24–34), והוא המשיך להופיע לצד החלוקה החדשה. */
+  await window._setDoc(_docRef('morning_starts', payload.day), payload);
   _msToday = payload;
   closeModal('modal-morning-roll');
   /* ההודעה לנהג: היום, האזור, כמה חניות ואילו. נשלחת בטלגרם דרך
