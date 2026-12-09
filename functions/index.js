@@ -3099,29 +3099,20 @@ exports.vehicleAI = onRequest({ cors: true, region: "europe-west1", timeoutSecon
 });
 
 /* ═══════════════════════════════════════════════════════════════════
-   קריאת מסמכים בבינה מלאכותית (Claude)
+   קריאת מסמכים בבינה מלאכותית — Gemini במסלול החינמי (אותו מפתח של צ׳אט הרכבים)
    רשימות איסוף, חשבוניות וכד׳ — צילום, צילום מסך או PDF. במקום זיהוי
    אותיות וניחוש עמודות, המודל קורא את המסמך ומחזיר טבלה לפי תבנית קבועה.
-   הבדיקות באפליקציה (מרשם הרכב, סכומים) נשארות אחרי הקריאה.
-   המפתח שמור ב-Secret Manager (ANTHROPIC_API_KEY) ונקרא בזמן ריצה.
+   הבדיקות באפליקציה (מרשם הרכב, סכומים) נשארות אחרי הקריאה. אם המכסה
+   החינמית נגמרה או שיש תקלה — האפליקציה חוזרת לקריאה הישנה.
 ═══════════════════════════════════════════════════════════════════ */
-const _AnthMod = require("@anthropic-ai/sdk");
-const Anthropic = _AnthMod.default || _AnthMod;
-let _anthClient = null;
-async function _anthropic() {
-  if (_anthClient) return _anthClient;
-  const project = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "anak-soharim";
-  const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
-  const sm = google.secretmanager({ version: "v1", auth });
-  const r = await sm.projects.secrets.versions.access({ name: `projects/${project}/secrets/ANTHROPIC_API_KEY/versions/latest` });
-  const key = Buffer.from(r.data.payload.data, "base64").toString("utf8").trim();
-  _anthClient = new Anthropic({ apiKey: key });
-  return _anthClient;
-}
-
-const _S = (props, req) => ({ type: "object", properties: props, required: req || Object.keys(props), additionalProperties: false });
-const _str = { type: "string" };
-const _intOrNull = { anyOf: [{ type: "integer" }, { type: "null" }] };
+// תבנית התשובה בפורמט של Gemini
+const _G = {
+  obj: (props) => ({ type: "OBJECT", properties: props, required: Object.keys(props) }),
+  str: { type: "STRING" },
+  bool: { type: "BOOLEAN" },
+  intOrNull: { type: "INTEGER", nullable: true },
+  arr: (items) => ({ type: "ARRAY", items }),
+};
 
 const _AI_DOCS = {
   pickup: {
@@ -3136,14 +3127,15 @@ const _AI_DOCS = {
 - city: העיר שממנה אוספים את הרכב, ו-address: הרחוב/המקום (שם עסק, מוסך, סוכנות). אם כתוב רק מקום בלי עיר — שים אותו ב-address.
 - raw: כל הטקסט של השורה כפי שהוא, לבקרה.
 stated_count: אם במסמך כתוב כמה רכבים יש (למשל "12 מצבת רכב") — המספר; אחרת null.
-notes: הערה קצרה בעברית אם משהו במסמך לא היה קריא, אחרת ריק.`,
-    schema: _S({
-      cars: { type: "array", items: _S({
-        plate: _str, uncertain: { type: "boolean" }, maker: _str, model: _str, year: _str, km: _str,
-        color: _str, test: _str, contact: _str, phone: _str, city: _str, address: _str, raw: _str,
-      }) },
-      stated_count: _intOrNull,
-      notes: _str,
+notes: הערה קצרה בעברית אם משהו במסמך לא היה קריא, אחרת ריק.
+שדה שאין לו ערך — מחרוזת ריקה.`,
+    schema: _G.obj({
+      cars: _G.arr(_G.obj({
+        plate: _G.str, uncertain: _G.bool, maker: _G.str, model: _G.str, year: _G.str, km: _G.str,
+        color: _G.str, test: _G.str, contact: _G.str, phone: _G.str, city: _G.str, address: _G.str, raw: _G.str,
+      })),
+      stated_count: _G.intOrNull,
+      notes: _G.str,
     }),
   },
 };
@@ -3155,37 +3147,39 @@ exports.aiReadDoc = onCall({ region: USERS_REGION, timeoutSeconds: 300, memory: 
   if (!spec) throw new HttpsError("invalid-argument", "סוג מסמך לא מוכר");
   if (!Array.isArray(files) || !files.length || files.length > 6) throw new HttpsError("invalid-argument", "קבצים חסרים");
   let total = 0;
-  const content = [];
+  const parts = [];
   for (const f of files) {
     const mime = String(f?.mime || ""), data = String(f?.data || "");
     total += data.length;
-    if (!data || total > 20 * 1024 * 1024) throw new HttpsError("invalid-argument", "קובץ גדול מדי");
-    if (mime === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data } });
-    else if (/^image\/(jpeg|png|webp|gif)$/.test(mime)) content.push({ type: "image", source: { type: "base64", media_type: mime, data } });
-    else throw new HttpsError("invalid-argument", "סוג קובץ לא נתמך");
+    if (!data || total > _AI_MEDIA_MAX) throw new HttpsError("invalid-argument", "קובץ גדול מדי");
+    if (mime !== "application/pdf" && !/^image\/(jpeg|png|webp)$/.test(mime)) throw new HttpsError("invalid-argument", "סוג קובץ לא נתמך");
+    parts.push({ inline_data: { mime_type: mime, data } });
   }
-  content.push({ type: "text", text: spec.prompt });
-  try {
-    const client = await _anthropic();
-    const resp = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: { type: "json_schema", schema: spec.schema } },
-      messages: [{ role: "user", content }],
+  parts.push({ text: spec.prompt });
+  const key = await _geminiApiKey().catch(() => null);
+  if (!key) throw new HttpsError("failed-precondition", "הקריאה החכמה לא מוגדרת");
+  let lastErr = "";
+  for (const model of [_GEMINI_MODEL, "gemini-flash-lite-latest"]) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseMimeType: "application/json", responseSchema: spec.schema, temperature: 0, maxOutputTokens: 16384 },
+      }),
     });
-    if (resp.stop_reason === "refusal") throw new HttpsError("failed-precondition", "המסמך לא נקרא");
-    if (resp.stop_reason === "max_tokens") throw new HttpsError("resource-exhausted", "המסמך ארוך מדי");
-    const text = resp.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-    const out = JSON.parse(text);
-    console.log("aiReadDoc", { kind, uid: req.auth.uid, files: files.length, in: resp.usage?.input_tokens, out: resp.usage?.output_tokens, model: resp.model });
-    return out;
-  } catch (e) {
-    if (e instanceof HttpsError) throw e;
-    if (e instanceof Anthropic.RateLimitError) throw new HttpsError("resource-exhausted", "עומס — נסה שוב בעוד דקה");
-    if (e instanceof Anthropic.AuthenticationError) { _anthClient = null; throw new HttpsError("failed-precondition", "מפתח לא תקין"); }
-    console.error("aiReadDoc", e?.status, e?.message);
-    throw new HttpsError("internal", "הקריאה נכשלה");
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const text = ((j.candidates || [])[0]?.content?.parts || []).map((p) => p.text || "").join("");
+      try {
+        const out = JSON.parse(text);
+        console.log("aiReadDoc", { kind, uid: req.auth.uid, files: files.length, model, tokens: j.usageMetadata?.totalTokenCount, cars: (out.cars || []).length });
+        return out;
+      } catch (e) { lastErr = `${model}: bad json`; console.error("aiReadDoc", lastErr, text.slice(0, 200)); continue; }
+    }
+    lastErr = `${model}: ${r.status} ${String(j.error?.message || "").slice(0, 160)}`;
+    console.error("aiReadDoc", lastErr);
+    if (r.status !== 429 && r.status !== 404 && r.status !== 400 && r.status !== 503) break;
   }
+  throw new HttpsError(/: 429/.test(lastErr) ? "resource-exhausted" : "internal", "הקריאה נכשלה");
 });
