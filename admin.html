@@ -2163,6 +2163,18 @@
     var tracks=[ mo(loan,4.2,100), mo(loan,4.2,60,loan*0.5), mo(loan,7.1,100), mo(loan,7.0,100), mo(loan,9.0,100) ];
     return Math.round(Math.min.apply(null,tracks));
   }
+  // כל מסלולי ההחזר החודשי לרכב (אותם מסלולים כמו באתר) - מחזיר מערך {label, val}
+  function _voMonthlyTracks(price){
+    var loan=Number(price||0); if(!loan||loan<=1) return [];
+    function mo(p,ar,m,fv){ p=Number(p||0); if(!p||!m) return 0; var r=ar/100/12, f=Number(fv||0); if(r===0) return (p-f)/m; return (p*r - f*r/Math.pow(1+r,m))/(1-Math.pow(1+r,-m)); }
+    return [
+      {label:'צמוד 100 תש׳', val:Math.round(mo(loan,4.2,100))},
+      {label:'בלון 50% (60 תש׳)', val:Math.round(mo(loan,4.2,60,loan*0.5))},
+      {label:'פריים 100 תש׳', val:Math.round(mo(loan,7.1,100))},
+      {label:'ישיר 7% 100 תש׳', val:Math.round(mo(loan,7.0,100))},
+      {label:'ישיר 9% 100 תש׳', val:Math.round(mo(loan,9.0,100))}
+    ].filter(function(t){return t.val>0;});
+  }
   function copyVoiceScript(id){
     var list=(typeof cars!=='undefined'&&Array.isArray(cars))?cars:[];
     var c=list.find(x=>String(x.id)===String(id)); if(!c) return;
@@ -4000,11 +4012,18 @@
     if(price<=1) return '<span style="color:#b45309">⚠️ לא הוזן מחיר לרכב זה (עדכן ב"מלאי רכבים")</span>';
     var lic=c?Number(c.licenseFee)||0:0;
     var total=price+lic;
-    var monthly=_voMonthly(total);
     var html = lic>0
       ? ('💰 לפני רישוי: '+price.toLocaleString('en-US')+' ₪ · 🧾 כולל רישוי: '+total.toLocaleString('en-US')+' ₪')
       : ('💰 מחיר: '+price.toLocaleString('en-US')+' ₪');
-    if(monthly>0) html+=' · החזר חודשי מ-'+monthly.toLocaleString('en-US')+' ₪';
+    var tracks=_voMonthlyTracks(total);
+    if(tracks.length){
+      var lowest=Math.min.apply(null,tracks.map(function(t){return t.val;}));
+      html+='<div style="margin-top:5px;font-size:12px;color:#1e293b"><b>🏦 החזר חודשי:</b></div>';
+      html+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">'+tracks.map(function(t){
+        var best=(t.val===lowest);
+        return '<span style="background:'+(best?'#dcfce7':'#f1f5f9')+';border:1px solid '+(best?'#16a34a':'#e2e8f0')+';color:'+(best?'#15803d':'#334155')+';border-radius:7px;padding:2px 7px;font-size:11.5px;font-weight:700">'+t.label+': '+t.val.toLocaleString('en-US')+' ₪'+(best?' ✅':'')+'</span>';
+      }).join('')+'</div>';
+    }
     return html;
   }
   function renderInterestPrice(id,slot){
