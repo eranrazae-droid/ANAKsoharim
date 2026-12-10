@@ -3029,7 +3029,23 @@ async function handleOwnershipFiles(input) {
     if (!images.length) { status.textContent = 'לא זוהו עמודים בקובץ'; return; }
     const worker = await Tesseract.createWorker('eng', 1);
     await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
-    _ownFlow = { images, texts, idx: 0, pages: [], worker, pendingCarId: null };
+    /* קריאה חכמה של מספר הרכב מכל עמוד (עד 10 בבקשה). עמוד שכבר יש בו מספר
+       בשכבת הטקסט לא נשלח. אם השירות לא זמין — זיהוי הספרות כמו קודם. */
+    const aiPlates = new Array(images.length).fill('');
+    try {
+      const need = images.map((_, i) => i).filter(i => !_ownPlateFromText(texts[i]));
+      for (let s0 = 0; s0 < need.length; s0 += 10) {
+        const grp = need.slice(s0, s0 + 10);
+        status.textContent = `🤖 קורא מסמכים ${s0 + 1}–${s0 + grp.length} מתוך ${need.length}...`;
+        const ai = await _aiReadDoc('ownership', grp.map(i => images[i]), { maxPx: 1600 });
+        for (const pg of (ai && ai.pages) || []) {
+          const i = grp[Number(pg.index) - 1];
+          const pl = String(pg.plate || '').replace(/\D/g, '');
+          if (i != null && (pl.length === 7 || pl.length === 8)) aiPlates[i] = pl;
+        }
+      }
+    } catch (e) { console.warn('[AI] ownership read failed — OCR fallback', e); }
+    _ownFlow = { images, texts, aiPlates, idx: 0, pages: [], worker, pendingCarId: null };
     await _ownProcessNext();
   } catch (e) {
     console.error('handleOwnershipFiles error', e);
@@ -3079,9 +3095,13 @@ async function _ownProcessNext() {
   let m = { plate: '', carId: null };
   // a plate written in the file itself is read as it is — no OCR, no guessing
   const exact = _ownPlateFromText((f.texts || [])[f.idx]);
+  const aiP = (f.aiPlates || [])[f.idx];
+  const aiCar = aiP && _pickupAllCars.find(c => _normPlate(c.plate) === aiP);
   if (exact) {
     const car = _pickupAllCars.find(c => _normPlate(c.plate) === exact);
     m = { plate: exact, carId: car ? car.id : null };
+  } else if (aiCar) {
+    m = { plate: aiP, carId: aiCar.id };      // הקריאה החכמה מצאה רכב שברשימה
   } else {
     try { m = await _ownOcrPage(f.worker, f.images[f.idx]); } catch (e) { console.error('own ocr', e); }
   }
