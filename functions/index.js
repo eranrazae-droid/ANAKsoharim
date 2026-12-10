@@ -3138,6 +3138,17 @@ notes: הערה קצרה בעברית אם חלק מהמסמך לא היה קר�
       invoice_number: _G.str, total_before_vat: _G.numOrNull, vat: _G.numOrNull, total: _G.numOrNull, notes: _G.str,
     }),
   },
+  washinv: {
+    prompt: `זו חשבונית של עסק שטיפת רכבים (מאסטר קלין) למגרש רכבים — PDF סרוק או צילום (יכול להיות עקום או צילום מסך).
+חלץ את טבלת הפריטים — כל שורה: desc (תיאור הפריט, למשל "פנימי +חיצוני", "חיצוני", "חיצוני ידני"), qty (כמות), unit (מחיר ליחידה), total (סה"כ השורה) — מספרים.
+וגם: number (מספר החשבונית, למשל "01/000284"), date (תאריך החשבונית dd/mm/yyyy), period_month ו-period_year (החודש שהחשבונית מתייחסת אליו — "חשבונית חודש 10/26" → 10 ו-2026; אם לא כתוב — לפי תאריך החשבונית), before_vat (סה"כ ללא מע"מ), discount (הנחה בש"ח), after_discount (סה"כ לאחר הנחה), vat (מע"מ בש"ח), total (סה"כ לתשלום) — מספרים או null.
+פסיק הוא מפריד אלפים (2,210.00 = 2210). notes: הערה קצרה בעברית אם משהו לא היה קריא, אחרת ריק.`,
+    schema: _G.obj({
+      lines: _G.arr(_G.obj({ desc: _G.str, qty: _G.num, unit: _G.num, total: _G.num })),
+      number: _G.str, date: _G.str, period_month: _G.intOrNull, period_year: _G.intOrNull,
+      before_vat: _G.numOrNull, discount: _G.numOrNull, after_discount: _G.numOrNull, vat: _G.numOrNull, total: _G.numOrNull, notes: _G.str,
+    }),
+  },
   pickup: {
     prompt: `זה מסמך של רשימת רכבים לאיסוף (טבלה), של מגרש רכבים בישראל. הוא יכול להיות צילום מסובב, עקום, צילום מסך או סריקה.
 חלץ את כל שורות הרכבים בטבלה — כל שורה היא רכב אחד. אל תדלג על אף שורה, ואל תמציא שורות.

@@ -2841,9 +2841,43 @@ function _washInvPeriod(text) {
   return { month: mo, year: y };
 }
 
+
+/* קריאה חכמה של חשבונית שטיפה (צילום או PDF סרוק) — אותו מבנה שהקריאה
+   הרגילה מחזירה. שורה שהחשבון שלה לא מסתדר, או סיכום שלא תואם לשורות,
+   מסמנים את החשבונית כ"לא ודאית" (אזהרה כתומה). null = לא זמין → הקריאה הישנה. */
+async function _washInvFromAi(file) {
+  let ai;
+  try { ai = await _aiReadDoc('washinv', file); } catch (e) { console.warn('[AI] wash invoice failed — OCR fallback', e); return null; }
+  const lines = (ai && ai.lines || []).filter(l => l && l.desc && l.total != null).map(l => {
+    const type = _washInvType(l.desc) || (Object.keys(_WASH_PRICES).filter(t => Number(_WASH_PRICES[t]) === Number(l.unit)).length === 1
+      ? Object.keys(_WASH_PRICES).find(t => Number(_WASH_PRICES[t]) === Number(l.unit)) : null);
+    return { desc: String(l.desc), qty: Number(l.qty), unit: Number(l.unit), total: Number(l.total), type };
+  });
+  if (!lines.length) return null;
+  const r2 = v => Math.round(v * 100) / 100;
+  const sum = r2(lines.reduce((t, l) => t + l.total, 0));
+  const linesOk = lines.every(l => Math.abs(l.qty * l.unit - l.total) < 0.6);
+  const before = ai.before_vat != null ? Number(ai.before_vat) : sum;
+  const disc = Number(ai.discount || 0);
+  const after = ai.after_discount != null ? Number(ai.after_discount) : r2(before - disc);
+  const vat = ai.vat != null ? Number(ai.vat) : r2(after * _WASH_VAT);
+  const grand = ai.total != null ? Number(ai.total) : r2(after + vat);
+  const consistent = linesOk && Math.abs(before - sum) <= 1 && Math.abs(after - (before - disc)) <= 1
+    && Math.abs(vat - after * _WASH_VAT) <= 1 && Math.abs(grand - (after + vat)) <= 1;
+  const period = ai.period_month && ai.period_year ? { month: Number(ai.period_month), year: Number(ai.period_year) < 100 ? 2000 + Number(ai.period_year) : Number(ai.period_year) } : null;
+  return {
+    lines, beforeVat: before, discount: disc, afterDiscount: after, vat, grand,
+    number: String(ai.number || ''), date: String(ai.date || ''), period,
+    ...(consistent ? {} : { uncertain: true }), byAi: true,
+  };
+}
+
 async function _washParseInvoice(file) {
   // תמונה (צילום או סריקה של החשבונית) — נקראת בזיהוי טקסט ועוברת אותו ניתוח
-  if (/^image\//.test(file.type || '') || /\.(jpe?g|png|heic|webp)$/i.test(file.name || '')) return _washParseInvoiceImage(file);
+  if (/^image\//.test(file.type || '') || /\.(jpe?g|png|heic|webp)$/i.test(file.name || '')) {
+    const ai = await _washInvFromAi(file);
+    return ai ? { ...ai, fromImage: true } : _washParseInvoiceImage(file);
+  }
   if (!window.pdfjsLib) throw new Error('pdf.js not loaded');
   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const items = [];
@@ -2852,6 +2886,9 @@ async function _washParseInvoice(file) {
     for (const it of tc.items) if (String(it.str).trim()) items.push({ s: String(it.str).trim(), x: it.transform[4], y: it.transform[5] + (p - 1) * -2000 });
   }
   if (!items.length) {
+    // PDF סרוק — קודם הקריאה החכמה על הקובץ עצמו; אם לא זמינה — עמוד־עמוד בזיהוי טקסט
+    const ai = await _washInvFromAi(file);
+    if (ai) return { ...ai, fromImage: true, scanned: true };
     /* PDF סרוק — תמונה בתוך הקובץ, בלי טקסט. כל עמוד הופך לתמונה ועובר
        בדיוק את הקריאה של צילום. שורות מכל העמודים, סיכומים מהעמוד שיש בו. */
     const pages = await _pdfFileToImages(file);
