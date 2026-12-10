@@ -674,6 +674,30 @@ function _towFail(html) {
   try { showToast('⛔ לא כל הרכבים נקראו — ההצלבה נעצרה', 8000); } catch (e) {}
 }
 
+
+/* תשובת הקריאה החכמה → אותם נתונים שהקריאה הישנה מייצרת: רשימת מספרים,
+   כמה רכבים כתובים בחשבונית, ובדיקת סכום. כל פער מוצג כאזהרה מעל ההצלבה. */
+function _towFromAi(ai) {
+  const items = Array.isArray(ai.items) ? ai.items : [];
+  const runs = [], problems = [];
+  let expected = 0, sum = 0, priced = 0;
+  items.forEach((it, i) => {
+    const plates = (it.plates || []).map(p => String(p).replace(/\D/g, '')).filter(p => p.length === 7 || p.length === 8);
+    plates.forEach(p => runs.push({ raw: p, cands: [p], ai: true }));
+    const want = Number.isFinite(Number(it.cars_count)) && it.cars_count !== null ? Number(it.cars_count) : plates.length;
+    expected += want;
+    if (want !== plates.length) problems.push(`פריט ${i + 1}${it.tx ? ` (עסקה ${esc(String(it.tx))})` : ''}: כתוב ${want} ${want === 1 ? 'רכב' : 'רכבים'}, נקראו ${plates.length}`);
+    if (it.uncertain && plates.length) problems.push(`פריט ${i + 1}${it.tx ? ` (עסקה ${esc(String(it.tx))})` : ''}: ספרה לא ברורה באחד המספרים (${plates.map(esc).join(', ')}) — בדוק בחשבונית`);
+    if (it.price != null && Number.isFinite(Number(it.price))) { sum += Number(it.price); priced++; }
+  });
+  sum = Math.round(sum * 100) / 100;
+  const total = ai.total_before_vat != null ? Number(ai.total_before_vat) : null;
+  const ok = total != null && priced === items.length && Math.abs(sum - total) <= 1;
+  if (total != null && !ok) problems.push(`סכום הפריטים שנקראו: ${sum.toLocaleString('he-IL')} ₪, ובחשבונית (לפני מע״מ): ${total.toLocaleString('he-IL')} ₪`);
+  if (ai.notes) problems.push(esc(String(ai.notes)));
+  return { runs, expectedTotal: expected, sumInfo: { total, sum, ok, explained: ok, ...(problems.length ? { problems } : {}) } };
+}
+
 async function towInvoiceFile(input) {
   const file = input.files && input.files[0];
   if (!file) return;
@@ -695,104 +719,114 @@ async function towInvoiceFile(input) {
       base(pi, frac) { return this.range.lo + (pi + frac) / imgs.length * (this.range.hi - this.range.lo) * 0.7; },
       set(pct, label) { this.last = Math.max(this.last, pct); this.label = label || this.label; _towSet('tow-inv-status', _towProgHtml(this.label, this.last)); },
     };
-    worker = await Tesseract.createWorker('heb+eng', 1, { logger: m => {
-      // אחוזי הקריאה של העמוד הנוכחי, בזמן שהמנוע עובד
-      if (m && m.status === 'recognizing text' && typeof m.progress === 'number' && !prog.reread) prog.set(prog.base(prog.page, m.progress), prog.label);
-    } });
-    await worker.setParameters({ tessedit_pageseg_mode: '6' });
-    prog.set(1, 'פותח את הקובץ');
-    const res = await _towReadFull(imgs, worker, setStatus, prog);
-
-    let runs;
+    let runs = null;
     let expectedTotal = null;
     let sumInfo = null;
-    if (res.legacy) {
-      // פורמט ישן: אין שורות "הובלת רכב" — קוראים מספרים עם מקפים, כמו שהיה. אין לנו ספירה לאימות
-      await worker.terminate(); worker = await Tesseract.createWorker('eng', 1);
-      await worker.setParameters({ tessedit_pageseg_mode: '4', tessedit_char_whitelist: '0123456789-/' });
-      let text = '';
-      for (let i = 0; i < imgs.length; i++) {
-        prog.set((i / imgs.length) * 95, `קורא עמוד ${i + 1} מתוך ${imgs.length}`);
-        text += '\n' + (await worker.recognize(await _prepRegion(imgs[i], null, 2))).data.text;
-      }
-      runs = _towPlateCandidates(text);
-      if (!runs.length) { _towFail('<div>לא נמצאו מספרי רכב בקובץ. ודא שזו חשבונית הגרר ושהסריקה ברורה.</div>'); return; }
-    } else {
-      expectedTotal = res.items.reduce((t, it) => t + (it.expect || 0), 0);
-      sumInfo = res.sumCheck;
-      runs = res.items.flatMap(it => it.runs);
-      const unv = res.items.filter(it => it.unverified).map(it => it.unverified);
-      if (unv.length) sumInfo = { ...(sumInfo || {}), unverified: unv };
-      /* סריקה משלימה ובלתי תלויה: כל עמוד נקרא שוב כולו, ומכל שורה של הובלת רכב או רשימת מספרים נאספים
-         מספרים בני 7–8 ספרות. מספר תקף (אצלנו או במרשם) שלא נקרא בפריטים — פריט שהחלוקה פספסה (כך נעלם 86939904).
-         הוא מתווסף ומסומן, כדי שלא יישאר רכב מחוץ להצלבה. */
-      try {
-        prog.set(96, 'סריקה משלימה של העמודים');
-        const have = new Set(runs.flatMap(r => r.cands.map(_towKey)));
-        const ours = _towOurPlates();
-        const found = new Map();
-        // ספרות בלבד, כל העמוד בהגדלה — שורה חלשה בסריקה (כמו 86939904) נקראת כך גם כשהקריאה הרגילה מקלקלת אותה.
-        // ראש העמוד (פרטי החברה: טלפונים, ח.פ., מספר הקצאה) מדולג, כדי שמספר טלפון לא ייחשב רכב
-        const dw = await Tesseract.createWorker('eng', 1);
+    /* קודם — קריאה חכמה בשרת: מחזירה לכל פריט את מספר העסקה, מספרי הרכב והמחיר.
+       אם היא לא זמינה או לא החזירה פריטים — הקריאה הישנה שלמטה. */
+    try {
+      prog.set(3, '🤖 קורא את החשבונית');
+      const ai = await _aiReadDoc('tow', file);
+      const built = ai && _towFromAi(ai);
+      if (built && built.runs.length) ({ runs, expectedTotal, sumInfo } = built);
+    } catch (e) { console.warn('[AI] tow read failed — falling back to OCR', e); }
+    if (!runs) {
+      worker = await Tesseract.createWorker('heb+eng', 1, { logger: m => {
+        // אחוזי הקריאה של העמוד הנוכחי, בזמן שהמנוע עובד
+        if (m && m.status === 'recognizing text' && typeof m.progress === 'number' && !prog.reread) prog.set(prog.base(prog.page, m.progress), prog.label);
+      } });
+      await worker.setParameters({ tessedit_pageseg_mode: '6' });
+      prog.set(1, 'פותח את הקובץ');
+      const res = await _towReadFull(imgs, worker, setStatus, prog);
+
+      if (res.legacy) {
+        // פורמט ישן: אין שורות "הובלת רכב" — קוראים מספרים עם מקפים, כמו שהיה. אין לנו ספירה לאימות
+        await worker.terminate(); worker = await Tesseract.createWorker('eng', 1);
+        await worker.setParameters({ tessedit_pageseg_mode: '4', tessedit_char_whitelist: '0123456789-/' });
+        let text = '';
+        for (let i = 0; i < imgs.length; i++) {
+          prog.set((i / imgs.length) * 95, `קורא עמוד ${i + 1} מתוך ${imgs.length}`);
+          text += '\n' + (await worker.recognize(await _prepRegion(imgs[i], null, 2))).data.text;
+        }
+        runs = _towPlateCandidates(text);
+        if (!runs.length) { _towFail('<div>לא נמצאו מספרי רכב בקובץ. ודא שזו חשבונית הגרר ושהסריקה ברורה.</div>'); return; }
+      } else {
+        expectedTotal = res.items.reduce((t, it) => t + (it.expect || 0), 0);
+        sumInfo = res.sumCheck;
+        runs = res.items.flatMap(it => it.runs);
+        const unv = res.items.filter(it => it.unverified).map(it => it.unverified);
+        if (unv.length) sumInfo = { ...(sumInfo || {}), unverified: unv };
+        /* סריקה משלימה ובלתי תלויה: כל עמוד נקרא שוב כולו, ומכל שורה של הובלת רכב או רשימת מספרים נאספים
+           מספרים בני 7–8 ספרות. מספר תקף (אצלנו או במרשם) שלא נקרא בפריטים — פריט שהחלוקה פספסה (כך נעלם 86939904).
+           הוא מתווסף ומסומן, כדי שלא יישאר רכב מחוץ להצלבה. */
         try {
-          await dw.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789,-' });
-          /* מספרי הרישוי יושבים בעמודת התיאור (אמצע השורה). קוראים רק את הרצועה הזאת, ספרות בלבד,
-             בכמה הגדלות ומצבי קריאה — כל קריאה מוסיפה מה שהקודמות פספסו. */
-          const col = { x0: 0.36, x1: 0.73, y0: 0.26, y1: 0.97 };
-          let pass = 0;
-          for (let i = 0; i < imgs.length; i++) for (const [sc, psm] of [[3, '6'], [2, '6'], [3, '11'], [4, '6']]) {
-            pass++;
-            prog.set(96, `סריקה משלימה — עמוד ${i + 1} מתוך ${imgs.length}`);
-            await dw.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '0123456789,-' });
-            const { data } = await dw.recognize(await _prepRegion(imgs[i], col, sc));
-            for (const line of String(data.text || '').split('\n')) {
-              // 192-13-303 → 19213303 : מקפים בתוך מספר נמחקים
-              const toks = line.split(/[\s,]+/).map(t => t.replace(/[^\d]/g, '')).filter(Boolean);
-              // שורת כותרת של פריט (כרטיס 5 ספרות, "רכב" 6 ספרות שמתחיל ב-0) — אין בה מספרי רישוי
-              if (toks.some(t => /^\d{5}$/.test(t) || /^0\d{5}$/.test(t))) continue;
-              for (const tok of toks) {
-                if (tok.length < 7) continue;
-                if (/^(0?[1-9]|[12]\d|3[01])[17](0[1-9]|1[0-2])[17]2\d/.test(tok)) continue;   // תאריך (26/10/26)
-                // מספר מדויק או קצה של רצף קצר — מועמד רגיל. אותיות עבריות שנקראו כספרות נדבקות למספר
-                // ("הובלת רכב 49055603 מפ״ת" → 707490556031511), לכן גם כל חלון של 7–8 ספרות ברצף — אבל רק מול הרכבים שלנו
-                const edge = tok.length <= 8 ? [tok] : tok.length <= 11 ? [tok.slice(0, 8), tok.slice(0, 7), tok.slice(-8), tok.slice(-7)] : [];
-                const slide = [];
-                if (tok.length > 8) for (const n of [8, 7]) for (let j = 0; j + n <= tok.length; j++) slide.push(tok.slice(j, j + n));
-                const cands = [...new Set([...edge, ...slide])].filter(c => c[0] !== '0');
-                if (!cands.length || (tok.length <= 11 && edge.some(c => have.has(_towKey(c))))) continue;
-                for (const c of cands) {
-                  if (have.has(_towKey(c))) continue;
-                  const f = found.get(c) || { raw: tok, passes: new Set(), edge: false };
-                  f.passes.add(pass); if (edge.includes(c)) f.edge = true; found.set(c, f);
+          prog.set(96, 'סריקה משלימה של העמודים');
+          const have = new Set(runs.flatMap(r => r.cands.map(_towKey)));
+          const ours = _towOurPlates();
+          const found = new Map();
+          // ספרות בלבד, כל העמוד בהגדלה — שורה חלשה בסריקה (כמו 86939904) נקראת כך גם כשהקריאה הרגילה מקלקלת אותה.
+          // ראש העמוד (פרטי החברה: טלפונים, ח.פ., מספר הקצאה) מדולג, כדי שמספר טלפון לא ייחשב רכב
+          const dw = await Tesseract.createWorker('eng', 1);
+          try {
+            await dw.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789,-' });
+            /* מספרי הרישוי יושבים בעמודת התיאור (אמצע השורה). קוראים רק את הרצועה הזאת, ספרות בלבד,
+               בכמה הגדלות ומצבי קריאה — כל קריאה מוסיפה מה שהקודמות פספסו. */
+            const col = { x0: 0.36, x1: 0.73, y0: 0.26, y1: 0.97 };
+            let pass = 0;
+            for (let i = 0; i < imgs.length; i++) for (const [sc, psm] of [[3, '6'], [2, '6'], [3, '11'], [4, '6']]) {
+              pass++;
+              prog.set(96, `סריקה משלימה — עמוד ${i + 1} מתוך ${imgs.length}`);
+              await dw.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '0123456789,-' });
+              const { data } = await dw.recognize(await _prepRegion(imgs[i], col, sc));
+              for (const line of String(data.text || '').split('\n')) {
+                // 192-13-303 → 19213303 : מקפים בתוך מספר נמחקים
+                const toks = line.split(/[\s,]+/).map(t => t.replace(/[^\d]/g, '')).filter(Boolean);
+                // שורת כותרת של פריט (כרטיס 5 ספרות, "רכב" 6 ספרות שמתחיל ב-0) — אין בה מספרי רישוי
+                if (toks.some(t => /^\d{5}$/.test(t) || /^0\d{5}$/.test(t))) continue;
+                for (const tok of toks) {
+                  if (tok.length < 7) continue;
+                  if (/^(0?[1-9]|[12]\d|3[01])[17](0[1-9]|1[0-2])[17]2\d/.test(tok)) continue;   // תאריך (26/10/26)
+                  // מספר מדויק או קצה של רצף קצר — מועמד רגיל. אותיות עבריות שנקראו כספרות נדבקות למספר
+                  // ("הובלת רכב 49055603 מפ״ת" → 707490556031511), לכן גם כל חלון של 7–8 ספרות ברצף — אבל רק מול הרכבים שלנו
+                  const edge = tok.length <= 8 ? [tok] : tok.length <= 11 ? [tok.slice(0, 8), tok.slice(0, 7), tok.slice(-8), tok.slice(-7)] : [];
+                  const slide = [];
+                  if (tok.length > 8) for (const n of [8, 7]) for (let j = 0; j + n <= tok.length; j++) slide.push(tok.slice(j, j + n));
+                  const cands = [...new Set([...edge, ...slide])].filter(c => c[0] !== '0');
+                  if (!cands.length || (tok.length <= 11 && edge.some(c => have.has(_towKey(c))))) continue;
+                  for (const c of cands) {
+                    if (have.has(_towKey(c))) continue;
+                    const f = found.get(c) || { raw: tok, passes: new Set(), edge: false };
+                    f.passes.add(pass); if (edge.includes(c)) f.edge = true; found.set(c, f);
+                  }
                 }
               }
             }
+          } finally { try { await dw.terminate(); } catch (e) {} }
+          /* מה מתקבל: מספר שקיים אצלנו באיסוף — תמיד (רכב אמיתי שנגרר).
+             מספר שלא אצלנו — רק אם יש לו 8 ספרות, נקרא זהה בשתי קריאות לפחות, וקיים במרשם; אחרת זו כנראה קריאה שגויה. */
+          const added = [], addedKeys = new Set();
+          const overlaps = c => [...have, ...addedKeys].some(k => k.includes(_towKey(c)) || _towKey(c).includes(k));
+          const order = [...found.entries()].sort((x, y) => (ours.has(_towKey(y[0])) - ours.has(_towKey(x[0]))) || (y[1].passes.size - x[1].passes.size) || (y[0].length - x[0].length));
+          for (const [c, f] of order) {
+            if (overlaps(c)) continue;
+            let ok = ours.has(_towKey(c));
+            if (!ok && f.edge && c.length === 8 && f.passes.size >= 2) { try { ok = !!(await _plateLookup(c)); } catch (e) { ok = false; } }
+            if (!ok) continue;
+            addedKeys.add(_towKey(c));
+            runs.push({ raw: f.raw, cands: [c], sweep: true }); added.push(c);
           }
-        } finally { try { await dw.terminate(); } catch (e) {} }
-        /* מה מתקבל: מספר שקיים אצלנו באיסוף — תמיד (רכב אמיתי שנגרר).
-           מספר שלא אצלנו — רק אם יש לו 8 ספרות, נקרא זהה בשתי קריאות לפחות, וקיים במרשם; אחרת זו כנראה קריאה שגויה. */
-        const added = [], addedKeys = new Set();
-        const overlaps = c => [...have, ...addedKeys].some(k => k.includes(_towKey(c)) || _towKey(c).includes(k));
-        const order = [...found.entries()].sort((x, y) => (ours.has(_towKey(y[0])) - ours.has(_towKey(x[0]))) || (y[1].passes.size - x[1].passes.size) || (y[0].length - x[0].length));
-        for (const [c, f] of order) {
-          if (overlaps(c)) continue;
-          let ok = ours.has(_towKey(c));
-          if (!ok && f.edge && c.length === 8 && f.passes.size >= 2) { try { ok = !!(await _plateLookup(c)); } catch (e) { ok = false; } }
-          if (!ok) continue;
-          addedKeys.add(_towKey(c));
-          runs.push({ raw: f.raw, cands: [c], sweep: true }); added.push(c);
-        }
-        if (added.length) { expectedTotal = (expectedTotal || 0) + added.length; sumInfo = { ...(sumInfo || {}), sweepAdded: added }; }
-      } catch (e) { console.warn('tow sweep', e); }
-      /* לא עוצרים: מציגים את ההצלבה עם כל מה שנקרא, ומעליה רשימה ברורה של מה שלא הסתדר — לבדיקה בחשבונית */
-      if (!runs.length) { _towFail('<div>לא נמצאו מספרי רכב בקובץ. ודא שזו חשבונית הגרר ושהסריקה ברורה.</div>'); return; }
-      const fmt = n => Number(n).toLocaleString('he-IL');
-      const problems = res.failed.map(f => `${f.n ? `פריט ${f.n}: ` : ''}${f.unknown ? '' : f.got === f.expect && f.bad.length
-        ? `נקרא מספר שלא קיים במרשם (${f.bad.map(x => esc(x)).join(', ')}) — `
-        : `צפויים ${f.expect} ${f.expect === 1 ? 'רכב' : 'רכבים'}, נקראו ${f.got} — `}${esc(f.head)}`);
-      const sc = res.sumCheck;
-      if (sc && !sc.ok) problems.push(`סכום המחירים שנקראו בפריטים: ${fmt(sc.sum)} ₪, ובחשבונית (סה״כ לפני מע״מ): ${fmt(sc.total)} ₪ — ${sc.sum < sc.total ? `פריטים בסך ${fmt(sc.total - sc.sum)} ₪ לא נקראו במלואם` : 'יש מחיר שנקרא לא נכון'}${(sumInfo && sumInfo.sweepAdded || []).length ? ' (הרכבים שנוספו בסריקה המשלימה כנראה שייכים להם)' : ''}`);
-      if (problems.length) sumInfo = { ...(sumInfo || {}), problems };
+          if (added.length) { expectedTotal = (expectedTotal || 0) + added.length; sumInfo = { ...(sumInfo || {}), sweepAdded: added }; }
+        } catch (e) { console.warn('tow sweep', e); }
+        /* לא עוצרים: מציגים את ההצלבה עם כל מה שנקרא, ומעליה רשימה ברורה של מה שלא הסתדר — לבדיקה בחשבונית */
+        if (!runs.length) { _towFail('<div>לא נמצאו מספרי רכב בקובץ. ודא שזו חשבונית הגרר ושהסריקה ברורה.</div>'); return; }
+        const fmt = n => Number(n).toLocaleString('he-IL');
+        const problems = res.failed.map(f => `${f.n ? `פריט ${f.n}: ` : ''}${f.unknown ? '' : f.got === f.expect && f.bad.length
+          ? `נקרא מספר שלא קיים במרשם (${f.bad.map(x => esc(x)).join(', ')}) — `
+          : `צפויים ${f.expect} ${f.expect === 1 ? 'רכב' : 'רכבים'}, נקראו ${f.got} — `}${esc(f.head)}`);
+        const sc = res.sumCheck;
+        if (sc && !sc.ok) problems.push(`סכום המחירים שנקראו בפריטים: ${fmt(sc.sum)} ₪, ובחשבונית (סה״כ לפני מע״מ): ${fmt(sc.total)} ₪ — ${sc.sum < sc.total ? `פריטים בסך ${fmt(sc.total - sc.sum)} ₪ לא נקראו במלואם` : 'יש מחיר שנקרא לא נכון'}${(sumInfo && sumInfo.sweepAdded || []).length ? ' (הרכבים שנוספו בסריקה המשלימה כנראה שייכים להם)' : ''}`);
+        if (problems.length) sumInfo = { ...(sumInfo || {}), problems };
+      }
     }
     // בלי נתוני האיסוף אי אפשר להצליב כלום ("לא נמצא" לכולם) — מחכים שייטענו, ואם לא, עוצרים
     if (!_towOurPlates().size) {
