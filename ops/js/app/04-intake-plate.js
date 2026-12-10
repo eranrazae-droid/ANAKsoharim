@@ -23,7 +23,8 @@ function _plateCacheSet(plate, v) {
   // מאוחר יותר, ולוחית חלקית שהוקלדה תוך כדי הקלדה אינה תשובה אמיתית —
   // חבל לנעול אותה כלא־נמצאת לתשעים יום.
   if (!v) return;
-  try { localStorage.setItem('plate:' + plate, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+  try { localStorage.setItem('plate:' + plate, JSON.stringify({ t: Date.now(), v })); }
+  catch (e) { if (typeof _lsPrunePlates === 'function') _lsPrunePlates(800); }   // זיכרון מלא — מפנים את הישנים
 }
 
 // ---- מטמון מרשם משלנו (plate_cache ב-Firestore) ----

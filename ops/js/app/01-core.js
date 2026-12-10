@@ -41,7 +41,7 @@ window.addEventListener('firebase-ready', async () => {
   if (!_realUser) {
     try {
       const prev = localStorage.getItem('anak_user');
-      if (prev) { _realUser = JSON.parse(prev); localStorage.setItem('anak_real_user', prev); }
+      if (prev) { _realUser = JSON.parse(prev); _lsSet('anak_real_user', prev); }
     } catch (e) {}
   }
   _connRetryReset();
@@ -80,7 +80,7 @@ window.addEventListener('firebase-ready', async () => {
   // devices that signed in before this existed keep working
   if (!_realUser) {
     const prev = localStorage.getItem('anak_user');
-    if (prev) { _realUser = JSON.parse(prev); localStorage.setItem('anak_real_user', prev); }
+    if (prev) { _realUser = JSON.parse(prev); _lsSet('anak_real_user', prev); }
   }
   // an account signed in on this device wins over anything remembered before it
   if (window._signedInUser) {
@@ -94,7 +94,7 @@ window.addEventListener('firebase-ready', async () => {
     // מכשיר שכבר נכנס פעם לא מתבקש להזדהות שוב רק כי התשובה מאחרת
     if (_realUser && _realUser.name) {
       currentUser = { ..._realUser };
-      localStorage.setItem('anak_user', JSON.stringify(currentUser));
+      _lsSet('anak_user', JSON.stringify(currentUser));
       if (currentUser.role === 'bodyshop') openBodyShopScreen(); else enterApp();
       return;
     }
@@ -114,7 +114,7 @@ window.addEventListener('firebase-ready', async () => {
      למכשיר שבאמת לא מכיר אף אחד. */
   if (_realUser && _realUser.name) {
     currentUser = { ..._realUser };
-    localStorage.setItem('anak_user', JSON.stringify(currentUser));
+    _lsSet('anak_user', JSON.stringify(currentUser));
     enterApp();
     return;
   }
@@ -252,8 +252,8 @@ function doLogin() {
   } else {
     currentUser = { role: 'driver', name: val };
   }
-  localStorage.setItem('anak_user', JSON.stringify(currentUser));
-  localStorage.setItem('anak_real_user', JSON.stringify(currentUser));
+  _lsSet('anak_user', JSON.stringify(currentUser));
+  _lsSet('anak_real_user', JSON.stringify(currentUser));
   _realUser = { ...currentUser };
   enterApp();
 }
@@ -275,6 +275,35 @@ const _ALL_USERS = [
 /* Signing in for real: the phone number is the user name, and the sign-in is
    remembered on the device until the password is changed. */
 const _wait = ms => new Promise(r => setTimeout(r, ms));
+/* ── אחסון בטלפון ────────────────────────────────────────────────────
+   זיכרון האחסון של הדפדפן מוגבל (כ-5MB לכל האתר, משותף גם לדפים האחרים).
+   פרטי רכב שנשמרים מכל סריקה ("plate:") הצטברו אצל מי שסורק הרבה, עד
+   שהזיכרון התמלא ושמירת פרטי הכניסה נכשלה ("שגיאה בהתחברות"). לכן:
+   ניקוי קבוע של הישנים, ושמירה חשובה שמפנה מקום ומנסה שוב. */
+function _lsPrunePlates(keep) {
+  try {
+    const items = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('plate:')) continue;
+      let t = 0; try { t = JSON.parse(localStorage.getItem(k)).t || 0; } catch (e) {}
+      items.push([k, t]);
+    }
+    const now = Date.now();
+    items.sort((a, b) => b[1] - a[1]);
+    items.forEach(([k, t], i) => { if (i >= keep || now - t > 90 * 86400000) localStorage.removeItem(k); });
+  } catch (e) {}
+}
+function _lsSet(k, v) {
+  try { localStorage.setItem(k, v); return true; } catch (e) {}
+  _lsPrunePlates(300);
+  try { localStorage.setItem(k, v); return true; } catch (e) {}
+  _lsPrunePlates(0);
+  try { localStorage.setItem(k, v); return true; } catch (e) { console.warn('storage full', k); return false; }
+}
+window._lsSet = _lsSet; window._lsPrunePlates = _lsPrunePlates;
+setTimeout(() => _lsPrunePlates(1500), 5000);   // ניקוי שקט אחרי הטעינה
+
 function _withTimeout(promise, ms) {
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'auth/timeout' })), ms))]);
 }
@@ -312,7 +341,7 @@ async function doPhoneLogin() {
       }
     }
     if (!cred) throw lastErr;
-    try { localStorage.setItem('anak_login_at', String(Date.now())); } catch (e) {}
+    _lsSet('anak_login_at', String(Date.now()));
     await _enterAsAuthUser(cred.user);
     say('');
   } catch (e) {
@@ -323,7 +352,7 @@ async function doPhoneLogin() {
       : c === 'auth/too-many-requests' ? 'יותר מדי ניסיונות — נסה שוב בעוד כמה דקות'
       : c === 'auth/user-disabled' ? 'המשתמש מנותק מהמערכת — פנה למנהל'
       : _isNetErr(e) ? 'אין חיבור יציב לשרת — הפרטים נשארו, לחץ שוב כשהחיבור משתפר'
-      : 'שגיאה בהתחברות' + (c ? ` (${c})` : ''));
+      : 'שגיאה בהתחברות' + (c ? ` (${c})` : (e?.name || e?.message) ? ` (${String(e.name || '')}${e.message ? ': ' + String(e.message).slice(0, 70) : ''})` : ''));   // הפירוט עוזר לאבחן במקום לנחש
   } finally {
     _loginBusy = false;
     if (btn) { btn.disabled = false; btn.style.opacity = ''; }
@@ -357,15 +386,15 @@ async function _enterAsAuthUser(user) {
     profile = snap.exists() ? snap.data() : null;
   } catch (e) { /* offline, slow, or the profile is momentarily unreadable */ }
   if (profile) {
-    try { localStorage.setItem('anak_profile_' + user.uid, JSON.stringify({ name: profile.name, role: profile.role })); } catch (e) {}
+    _lsSet('anak_profile_' + user.uid, JSON.stringify({ name: profile.name, role: profile.role }));
   }
   const src = profile || cached;
   const name = src?.name || user.displayName || 'משתמש';
   const role = src?.role || 'driver';
   currentUser = { role, name };
   _realUser = { ...currentUser, uid: user.uid };
-  localStorage.setItem('anak_user', JSON.stringify(currentUser));
-  localStorage.setItem('anak_real_user', JSON.stringify(_realUser));
+  _lsSet('anak_user', JSON.stringify(currentUser));
+  _lsSet('anak_real_user', JSON.stringify(_realUser));
   // the panel beater has no home screen of his own — he lands on his jobs
   if (role === 'bodyshop') { openBodyShopScreen(); }
   else enterApp();
@@ -385,8 +414,8 @@ async function _refreshProfileLater(user, role, name) {
       if (p.role !== role || p.name !== name) {
         // התפקיד שונה ממה שהניחנו — שומרים את הנכון ופותחים מחדש עם התפקיד הנכון
         const fixed = { role: p.role, name: p.name };
-        localStorage.setItem('anak_user', JSON.stringify(fixed));
-        localStorage.setItem('anak_real_user', JSON.stringify({ ...fixed, uid: user.uid }));
+        _lsSet('anak_user', JSON.stringify(fixed));
+        _lsSet('anak_real_user', JSON.stringify({ ...fixed, uid: user.uid }));
         location.reload();
       }
       return;
@@ -732,7 +761,7 @@ function switchToUser(name) {
   const u = _ALL_USERS.find(x => x.name === name);
   if (!u) return;
   currentUser = { role: u.role, name: u.name };
-  localStorage.setItem('anak_user', JSON.stringify(currentUser));
+  _lsSet('anak_user', JSON.stringify(currentUser));
   closeModal('modal-switch-user');
   _applyUserBg();
   _syncBackPill();
