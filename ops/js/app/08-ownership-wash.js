@@ -2544,6 +2544,24 @@ async function washReconcileFiles(input) {
     const repeats = [];          // עמודים נוספים לרכב שכבר הוצלב
     let byText = 0, byOcr = 0;
     const seen = pages.map(p => ({ tokens: _washPlatesInText(p.text), squash: String(p.text || '').replace(/\D/g, '') }));
+    /* קריאה חכמה: עמודים בלי שכבת טקסט נשלחים בקבוצות של עד 10, ומכל פתק חוזר
+       מספר הרישוי. המספר נכנס לאותה הצלבה (ומעבר שני מקל) כמו ספרות שנקראו.
+       אם השירות לא זמין — ממשיכים בזיהוי הספרות כמו קודם. */
+    const aiPlate = new Array(pages.length).fill('');
+    let byAi = 0;
+    try {
+      const need = pages.map((p, i) => i).filter(i => !_washSnap(_washPlatesInText(pages[i].text), known));
+      for (let s0 = 0; s0 < need.length; s0 += 10) {
+        const grp = need.slice(s0, s0 + 10);
+        prog(10 + 40 * s0 / need.length, `🤖 קורא פתקים ${s0 + 1}–${s0 + grp.length} מתוך ${need.length}`);
+        const ai = await _aiReadDoc('washnotes', grp.map(i => pages[i].img), { maxPx: 1400 });
+        for (const n of (ai && ai.notes) || []) {
+          const i = grp[Number(n.index) - 1];
+          const pl = String(n.plate || '').replace(/\D/g, '');
+          if (i != null && (pl.length === 7 || pl.length === 8)) { aiPlate[i] = pl; seen[i].tokens.push(pl); seen[i].squash += '|' + pl; }
+        }
+      }
+    } catch (e) { console.warn('[AI] wash notes failed — OCR fallback', e); }
 
     for (let i = 0; i < pages.length; i++) {
       say(`<div style="font-size:13px;font-weight:800;color:var(--muted)">🔎 קורא עמוד ${i + 1} מתוך ${pages.length}…</div>`);
@@ -2551,6 +2569,7 @@ async function washReconcileFiles(input) {
       const p = pages[i];
       let hit = _washSnap(_washPlatesInText(p.text), known);
       if (hit) byText++;
+      if (!hit && aiPlate[i]) { hit = _washSnap([aiPlate[i]], known); if (hit) byAi++; }
       if (!hit) {
         // סריקה — הלוחית יושבת בחלק העליון של הפתק
         if (!worker) {
@@ -2615,8 +2634,8 @@ async function washReconcileFiles(input) {
     }
     if (worker) { try { await worker.terminate(); } catch (e) {} }
     prog(100, 'סיום');
-    _washRec = { pages: pages.length, matched, unknown, repeats, byText, byOcr, imgs: pages.map(p => p.img) };
-    say(`<div style="font-size:13px;font-weight:800;color:var(--muted)">✅ נקראו ${pages.length} עמודים · ${byText} משכבת הטקסט · ${byOcr} מזיהוי תווים</div>`);
+    _washRec = { pages: pages.length, matched, unknown, repeats, byText, byOcr, byAi, imgs: pages.map(p => p.img) };
+    say(`<div style="font-size:13px;font-weight:800;color:var(--muted)">✅ נקראו ${pages.length} עמודים · ${byText} משכבת הטקסט${byAi ? ` · ${byAi} בקריאה חכמה` : ''} · ${byOcr} מזיהוי תווים</div>`);
     _washRenderReconcile();
   } catch (e) {
     if (worker) { try { await worker.terminate(); } catch (e2) {} }

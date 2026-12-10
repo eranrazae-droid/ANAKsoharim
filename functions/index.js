@@ -3138,6 +3138,20 @@ notes: הערה קצרה בעברית אם חלק מהמסמך לא היה קר�
       invoice_number: _G.str, total_before_vat: _G.numOrNull, vat: _G.numOrNull, total: _G.numOrNull, notes: _G.str,
     }),
   },
+  washnotes: {
+    maxFiles: 10,
+    prompt: `כל תמונה היא פתק אחד של "פתק לשטיפה" של מגרש רכבים, שחזר מעסק השטיפה (לרוב עם חותמת וחתימה). התמונות לפי הסדר: הראשונה = 1.
+לכל תמונה החזר:
+- index: מספר התמונה (1, 2, 3...).
+- plate: מספר הרישוי שעל הפתק (המספר הגדול מתחת ל"מספר רישוי") — 7 או 8 ספרות בלבד, בלי מקפים. אם אין פתק בתמונה או שהמספר לא קריא — מחרוזת ריקה.
+- uncertain: true אם ספרה לא ברורה.
+- type: סוג השטיפה שכתוב בפתק (למשל "חיצוני", "חיצוני + פנימי"), או ריק.
+- stamped: true אם יש על הפתק חותמת או חתימה של ביצוע.
+התמונה יכולה להיות מסובבת, הפוכה או עקומה — קרא אותה בכל כיוון.`,
+    schema: _G.obj({
+      notes: _G.arr(_G.obj({ index: { type: "INTEGER" }, plate: _G.str, uncertain: _G.bool, type: _G.str, stamped: _G.bool })),
+    }),
+  },
   washinv: {
     prompt: `זו חשבונית של עסק שטיפת רכבים (מאסטר קלין) למגרש רכבים — PDF סרוק או צילום (יכול להיות עקום או צילום מסך).
 חלץ את טבלת הפריטים — כל שורה: desc (תיאור הפריט, למשל "פנימי +חיצוני", "חיצוני", "חיצוני ידני"), qty (כמות), unit (מחיר ליחידה), total (סה"כ השורה) — מספרים.
@@ -3179,7 +3193,7 @@ exports.aiReadDoc = onCall({ region: USERS_REGION, timeoutSeconds: 300, memory: 
   const { kind, files } = req.data || {};
   const spec = _AI_DOCS[kind];
   if (!spec) throw new HttpsError("invalid-argument", "סוג מסמך לא מוכר");
-  if (!Array.isArray(files) || !files.length || files.length > 6) throw new HttpsError("invalid-argument", "קבצים חסרים");
+  if (!Array.isArray(files) || !files.length || files.length > (spec.maxFiles || 6)) throw new HttpsError("invalid-argument", "קבצים חסרים");
   let total = 0;
   const parts = [];
   for (const f of files) {

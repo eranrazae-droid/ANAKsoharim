@@ -3344,11 +3344,13 @@ async function _pkResolvePlates(parsed, setSpan) {
 /* ── קריאת מסמך בבינה מלאכותית (בשרת) ─────────────────────────────
    הצילום מוקטן ונשלח לפונקציה aiReadDoc, שמחזירה טבלה מסודרת. PDF נשלח
    כמו שהוא. אם השרת לא זמין — הקורא מקבל שגיאה וחוזר לקריאה הישנה. */
-async function _aiReadDoc(kind, files) {
+async function _aiReadDoc(kind, files, opts) {
   const parts = [];
-  for (const file of [].concat(files)) {
+  for (let file of [].concat(files)) {
+    // עמוד שכבר הומר לתמונה (data URL) — נשלח כקובץ תמונה רגיל
+    if (typeof file === 'string') file = new File([await (await fetch(file)).blob()], 'page.jpg', { type: 'image/jpeg' });
     if (/pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '')) parts.push({ mime: 'application/pdf', data: (await _fileToDataUrl(file)).split(',')[1] });
-    else parts.push({ mime: 'image/jpeg', data: (await compressToBase64(file, 2200, 0.85)).split(',')[1] });
+    else parts.push({ mime: 'image/jpeg', data: (await compressToBase64(file, opts && opts.maxPx || 2200, 0.85)).split(',')[1] });
   }
   const { getFunctions, httpsCallable } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js");
   const fns = getFunctions(window._app, 'europe-west1');
