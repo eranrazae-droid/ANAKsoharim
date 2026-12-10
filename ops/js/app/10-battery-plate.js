@@ -1930,6 +1930,14 @@ async function onPlatePhoto(input) {
   const status = document.getElementById('plate-scan-status');
   status.innerHTML = '🔍 מזהה לוחית...';
   try {
+    // קודם — קריאה חכמה של הצילום (זווית, לילה, לכלוך). אם לא זמינה או לא זוהה רכב מהרשימה — הזיהוי המקומי
+    try {
+      status.innerHTML = '🤖 מזהה לוחית...';
+      const ai = await _aiReadDoc('plate', file, { maxPx: 1600 });
+      const hitAi = _plateMatch(((ai && ai.plates) || []).map(p => String(p).replace(/\D/g, '')).filter(p => p.length === 7 || p.length === 8));
+      if (hitAi) { _plateMarkFound(hitAi); input.value = ''; _plateScanBusy = false; return; }
+    } catch (e) { console.warn('[AI] plate photo failed — local OCR', e); }
+    status.innerHTML = '🔍 מזהה לוחית...';
     const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsDataURL(file); });
     const prepped = await _prepRegion(url, { y0: 0.2, y1: 0.8 }, 2);
     const w = _plateWorker || await Tesseract.createWorker('eng', 1);
