@@ -2071,9 +2071,15 @@ function _printHtmlIOSWindow(html, onDone) {
   if (!w) return false;
   const bar = `<style>@media print{#ios-print-bar{display:none!important}}</style>
 <div id="ios-print-bar" style="position:sticky;top:0;z-index:9;display:flex;gap:10px;padding:12px;background:#0f172a;direction:rtl">
-  <button onclick="window.print()" style="flex:2;padding:14px;border:none;border-radius:12px;background:#d4a72c;color:#000;font:900 18px Arial,sans-serif">🖨️ הדפס</button>
-  <button onclick="window.close()" style="flex:1;padding:14px;border:none;border-radius:12px;background:#334155;color:#fff;font:800 16px Arial,sans-serif">✕ סגור</button>
-</div>`;
+  <button style="flex:2;padding:14px;border:none;border-radius:12px;background:#d4a72c;color:#000;font:900 18px Arial,sans-serif">🖨️ לחץ בכל מקום להדפסה</button>
+  <button onclick="event.stopPropagation();window.close()" style="flex:1;padding:14px;border:none;border-radius:12px;background:#334155;color:#fff;font:800 16px Arial,sans-serif">✕ סגור</button>
+</div>
+<script>
+  // באפליקציה המותקנת באייפון ההדפסה נפתחת רק מלחיצה בחלון הזה — כל לחיצה בדף מדפיסה,
+  // ואחרי ההדפסה החלון נסגר וחוזרים לאפליקציה
+  document.addEventListener('click', function () { window.print(); });
+  window.addEventListener('afterprint', function () { setTimeout(function () { window.close(); }, 300); });
+</script>`;
   let doc = /<body[^>]*>/i.test(html) ? html.replace(/<body([^>]*)>/i, `<body$1>${bar}`) : bar + html;
   const vp = '<meta name="viewport" content="width=820">';
   doc = /<head[^>]*>/i.test(doc) ? doc.replace(/<head([^>]*)>/i, `<head$1>${vp}`) : vp + doc;
