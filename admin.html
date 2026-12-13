@@ -4121,7 +4121,19 @@
     const dueFu=_leads.filter(l=>(l.status||'')==='פולואפ'&&l.followup_at&&!isNaN(new Date(l.followup_at).getTime())&&new Date(l.followup_at).getTime()<=_endToday.getTime());
     const dueBanner=(dueFu.length&&noSearch&&filter==='open')?`<div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;border-radius:14px;padding:14px 18px;margin-bottom:14px;text-align:center;box-shadow:0 4px 14px rgba(124,58,237,.35)"><div style="font-size:18px;font-weight:900">🔄 ${dueFu.length} פולואפים מחכים לך היום</div><div style="font-size:13px;opacity:.9;margin-top:4px">כל אחד מהם זה לקוח שכבר רצה לקנות — לחץ "🔄 שלח פולואפ" בכרטיס ותסגור</div></div>`:'';
     const snoozeToggle=(filter==='open'&&snoozedCount&&noSearch)?`<div style="margin-bottom:12px"><button onclick="window._showSnoozed=!window._showSnoozed;renderLeads()" style="background:#fef9e7;border:1px solid #fde68a;color:#a16207;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:800;cursor:pointer">${window._showSnoozed?'הסתר ממתינים':'⏰ ממתינים לפולואפ ('+snoozedCount+')'}</button></div>`:'';
-    el.innerHTML=dueBanner+filterBar+snoozeToggle+sorted.map(l=>{
+    // ===== תצוגת ליד אחד בכל פעם + ניווט =====
+    // איפוס המונה כשמשתנה הסינון/החיפוש, כדי להתחיל מהליד הראשון
+    const _viewKey=filter+'|'+q+'|'+(window._showSnoozed?'1':'0');
+    if(window._leadViewKey!==_viewKey){ window._leadViewKey=_viewKey; window._leadIdx=0; }
+    window.__leadCount=sorted.length;
+    let _idx=Number(window._leadIdx)||0; if(_idx<0)_idx=0; if(_idx>sorted.length-1)_idx=Math.max(0,sorted.length-1); window._leadIdx=_idx;
+    const pageLeads=sorted.length?[sorted[_idx]]:[];
+    const navBar=sorted.length>1?`<div style="display:flex;gap:10px;align-items:center;justify-content:center;margin:14px 0 4px">
+        <button onclick="leadNav(-1)" ${_idx<=0?'disabled':''} style="background:${_idx<=0?'#e5e7eb':'#0d0d0d'};color:${_idx<=0?'#9ca3af':'#fff'};border:none;border-radius:10px;padding:11px 22px;font-size:15px;font-weight:900;cursor:${_idx<=0?'default':'pointer'}">⬅️ הליד הקודם</button>
+        <span style="font-size:14px;font-weight:900;color:#334155;min-width:90px;text-align:center">ליד ${_idx+1} מתוך ${sorted.length}</span>
+        <button onclick="leadNav(1)" ${_idx>=sorted.length-1?'disabled':''} style="background:${_idx>=sorted.length-1?'#e5e7eb':'#D4A017'};color:${_idx>=sorted.length-1?'#9ca3af':'#000'};border:none;border-radius:10px;padding:11px 22px;font-size:15px;font-weight:900;cursor:${_idx>=sorted.length-1?'default':'pointer'}">הליד הבא ➡️</button>
+      </div>`:'';
+    el.innerHTML=dueBanner+filterBar+snoozeToggle+navBar+pageLeads.map(l=>{
       const phone=(l.phone||'').toString();
       const waPhone='972'+phone.replace(/[^0-9]/g,'').replace(/^0/,'');
       const when=l.time || (l.created_at ? new Date(l.created_at).toLocaleString('he-IL') : '');
@@ -4245,9 +4257,16 @@
           </div>`:''}
         </div>
       </div>`;
-    }).join('');
-    // שליפה אוטומטית של פרטי טרייד-אין ללידים שיש להם רישוי (בלי ללחוץ על עין)
-    sorted.forEach(l=>{ if(l.tradein_plate&&!l._tpHtml){ lookupTradeinPlate(l.id); } });
+    }).join('')+navBar;
+    // שליפה אוטומטית של פרטי טרייד-אין לליד המוצג (בלי ללחוץ על עין)
+    pageLeads.forEach(l=>{ if(l.tradein_plate&&!l._tpHtml){ lookupTradeinPlate(l.id); } });
+  }
+  function leadNav(dir){
+    var n=Number(window.__leadCount)||0; if(!n) return;
+    var i=(Number(window._leadIdx)||0)+dir;
+    if(i<0)i=0; if(i>n-1)i=n-1;
+    window._leadIdx=i; renderLeads();
+    try{ var el=document.getElementById('leadsList'); if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){}
   }
 
   function renderVouchers(){
