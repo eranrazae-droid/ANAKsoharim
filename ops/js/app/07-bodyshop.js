@@ -2057,7 +2057,38 @@ window.bsmShareNote = bsmShareNote;
 ─────────────────────────────────────────────────────────────────────── */
 // onDone נקרא פעם אחת אחרי שחלון ההדפסה נסגר (או אחרי מנגנון ביטחון,
 // כי בטלפון לא תמיד מגיע אירוע סיום הדפסה).
+/* באייפון Safari מתעלם בשקט מהדפסה מתוך מסגרת נסתרת — הכפתור "לא עשה כלום".
+   שם הפתק נפתח בחלון משלו: ניסיון הדפסה אוטומטי, וכפתור "הדפס" גדול בראש
+   הדף (לחיצה של המשתמש תמיד מותרת). הכפתורים לא מודפסים. */
+const _isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function _printHtmlIOS(html, onDone) {
+  const w = window.open('', '_blank');
+  if (!w) return false;
+  const bar = `<style>@media print{#ios-print-bar{display:none!important}}</style>
+<div id="ios-print-bar" style="position:sticky;top:0;z-index:9;display:flex;gap:10px;padding:12px;background:#0f172a;direction:rtl">
+  <button onclick="window.print()" style="flex:2;padding:14px;border:none;border-radius:12px;background:#d4a72c;color:#000;font:900 18px Arial,sans-serif">🖨️ הדפס</button>
+  <button onclick="window.close()" style="flex:1;padding:14px;border:none;border-radius:12px;background:#334155;color:#fff;font:800 16px Arial,sans-serif">✕ סגור</button>
+</div>`;
+  let doc = /<body[^>]*>/i.test(html) ? html.replace(/<body([^>]*)>/i, `<body$1>${bar}`) : bar + html;
+  // הטופס בנוי לרוחב דף A4 — בטלפון מקטינים את כולו כך שייכנס במסך
+  const vp = '<meta name="viewport" content="width=820">';
+  doc = /<head[^>]*>/i.test(doc) ? doc.replace(/<head([^>]*)>/i, `<head$1>${vp}`) : vp + doc;
+  w.document.open(); w.document.write(doc); w.document.close();
+  // תצוגה בטלפון: הטופס מוקטן לרוחב המסך; בזמן ההדפסה חוזר לגודל המלא
+  try {
+    const fit = () => { const z = Math.min(1, (w.innerWidth || 390) / 820); w.document.body.style.zoom = z < 1 ? String(z) : ''; };
+    fit();
+    w.addEventListener('beforeprint', () => { w.document.body.style.zoom = ''; });
+    w.addEventListener('afterprint', fit);
+    w.addEventListener('resize', fit);
+  } catch (e) {}
+  setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 400);
+  setTimeout(() => { try { onDone && onDone(); } catch (e) {} }, 1500);
+  return true;
+}
+
 function _printHtml(html, tag, errMsg, onDone) {
+  if (_isIOS() && _printHtmlIOS(html, onDone)) return;
   const fr = document.createElement('iframe');
   fr.style.cssText = 'position:fixed;left:-9999px;top:0;width:210mm;height:297mm;border:0';
   document.body.appendChild(fr);
