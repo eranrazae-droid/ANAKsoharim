@@ -2057,33 +2057,36 @@ window.bsmShareNote = bsmShareNote;
 ─────────────────────────────────────────────────────────────────────── */
 // onDone נקרא פעם אחת אחרי שחלון ההדפסה נסגר (או אחרי מנגנון ביטחון,
 // כי בטלפון לא תמיד מגיע אירוע סיום הדפסה).
-/* באייפון Safari מתעלם בשקט מהדפסה מתוך מסגרת נסתרת — הכפתור "לא עשה כלום".
-   שם הפתק נפתח בחלון משלו: ניסיון הדפסה אוטומטי, וכפתור "הדפס" גדול בראש
-   הדף (לחיצה של המשתמש תמיד מותרת). הכפתורים לא מודפסים. */
+/* באייפון Safari מתעלם בשקט מהדפסה שמגיעה ממסגרת נסתרת, ומחלון חדש הוא
+   מציג דף ביניים. מה שכן עובד: הדפסה של הדף הראשי עצמו, מיד ברגע הלחיצה.
+   לכן הפתק נכתב למסגרת בתוך הדף, ובזמן הדפסה (בלבד) כל שאר האפליקציה
+   מוסתרת והמסגרת ממלאת את העמוד — ונפתח ישר מסך ההדפסה של האייפון. */
 const _isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function _printHtmlIOS(html, onDone) {
-  const w = window.open('', '_blank');
-  if (!w) return false;
-  const bar = `<style>@media print{#ios-print-bar{display:none!important}}</style>
-<div id="ios-print-bar" style="position:sticky;top:0;z-index:9;display:flex;gap:10px;padding:12px;background:#0f172a;direction:rtl">
-  <button onclick="window.print()" style="flex:2;padding:14px;border:none;border-radius:12px;background:#d4a72c;color:#000;font:900 18px Arial,sans-serif">🖨️ הדפס</button>
-  <button onclick="window.close()" style="flex:1;padding:14px;border:none;border-radius:12px;background:#334155;color:#fff;font:800 16px Arial,sans-serif">✕ סגור</button>
-</div>`;
-  let doc = /<body[^>]*>/i.test(html) ? html.replace(/<body([^>]*)>/i, `<body$1>${bar}`) : bar + html;
-  // הטופס בנוי לרוחב דף A4 — בטלפון מקטינים את כולו כך שייכנס במסך
-  const vp = '<meta name="viewport" content="width=820">';
-  doc = /<head[^>]*>/i.test(doc) ? doc.replace(/<head([^>]*)>/i, `<head$1>${vp}`) : vp + doc;
-  w.document.open(); w.document.write(doc); w.document.close();
-  // תצוגה בטלפון: הטופס מוקטן לרוחב המסך; בזמן ההדפסה חוזר לגודל המלא
-  try {
-    const fit = () => { const z = Math.min(1, (w.innerWidth || 390) / 820); w.document.body.style.zoom = z < 1 ? String(z) : ''; };
-    fit();
-    w.addEventListener('beforeprint', () => { w.document.body.style.zoom = ''; });
-    w.addEventListener('afterprint', fit);
-    w.addEventListener('resize', fit);
-  } catch (e) {}
-  setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 400);
-  setTimeout(() => { try { onDone && onDone(); } catch (e) {} }, 1500);
+  let st = document.getElementById('ios-print-style');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'ios-print-style';
+    document.head.appendChild(st);
+  }
+  // השוליים של הטופס עצמו (למשל 18mm 16mm בפתק הפחח) עוברים להדפסת הדף
+  const margin = ((html.match(/@page\s*\{[^}]*margin\s*:\s*([^;}]+)/i) || [])[1] || '0').trim();
+  {
+    st.textContent = '#ios-print-frame{position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0}' +
+      '@media print{@page{size:A4;margin:' + margin + '}html,body{height:auto!important;overflow:visible!important;background:#fff!important}' +
+      // כל :not(#…) מוסיף משקל של מזהה — כך הכלל גובר גם על חלונות פתוחים שמוגדרים לפי מזהה
+      'html body>*:not(#ios-print-frame):not(#_p1):not(#_p2):not(#_p3){display:none!important}' +
+      '#ios-print-frame{position:static!important;display:block!important;left:0!important;width:99.6%!important;height:99vh!important;background:#fff!important}}';
+  }
+  let fr = document.getElementById('ios-print-frame');
+  if (!fr) { fr = document.createElement('iframe'); fr.id = 'ios-print-frame'; fr.setAttribute('aria-hidden', 'true'); document.body.appendChild(fr); }
+  const d = fr.contentWindow.document;
+  d.open(); d.write(html); d.close();
+  let done = false;
+  const finish = () => { if (done) return; done = true; try { onDone && onDone(); } catch (e) {} };
+  window.addEventListener('afterprint', finish, { once: true });
+  window.print();                      // מיד, בתוך הלחיצה — אחרת האייפון חוסם
+  setTimeout(finish, 4000);
   return true;
 }
 
