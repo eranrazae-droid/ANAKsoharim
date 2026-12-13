@@ -2062,7 +2062,29 @@ window.bsmShareNote = bsmShareNote;
    לכן הפתק נכתב למסגרת בתוך הדף, ובזמן הדפסה (בלבד) כל שאר האפליקציה
    מוסתרת והמסגרת ממלאת את העמוד — ונפתח ישר מסך ההדפסה של האייפון. */
 const _isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/* באפליקציה המותקנת באייפון הדף הראשי לא מדפיס בכלל. בחלון נפרד ההדפסה
+   עובדת: הפתק נפתח בו, ומסך ההדפסה מתבקש מיד — באותה לחיצה (בלי השהיה,
+   אחרת האייפון חוסם). אם בכל זאת לא נפתח — כפתור "הדפס" גדול בראש החלון.
+   אם החלון נחסם — מדפיסים מתוך הדף (עובד ב-Safari רגיל). */
+function _printHtmlIOSWindow(html, onDone) {
+  const w = window.open('', '_blank');
+  if (!w) return false;
+  const bar = `<style>@media print{#ios-print-bar{display:none!important}}</style>
+<div id="ios-print-bar" style="position:sticky;top:0;z-index:9;display:flex;gap:10px;padding:12px;background:#0f172a;direction:rtl">
+  <button onclick="window.print()" style="flex:2;padding:14px;border:none;border-radius:12px;background:#d4a72c;color:#000;font:900 18px Arial,sans-serif">🖨️ הדפס</button>
+  <button onclick="window.close()" style="flex:1;padding:14px;border:none;border-radius:12px;background:#334155;color:#fff;font:800 16px Arial,sans-serif">✕ סגור</button>
+</div>`;
+  let doc = /<body[^>]*>/i.test(html) ? html.replace(/<body([^>]*)>/i, `<body$1>${bar}`) : bar + html;
+  const vp = '<meta name="viewport" content="width=820">';
+  doc = /<head[^>]*>/i.test(doc) ? doc.replace(/<head([^>]*)>/i, `<head$1>${vp}`) : vp + doc;
+  w.document.open(); w.document.write(doc); w.document.close();
+  try { w.focus(); w.print(); } catch (e) {}          // מיד — בתוך הלחיצה
+  setTimeout(() => { try { onDone && onDone(); } catch (e) {} }, 1500);
+  return true;
+}
+
 function _printHtmlIOS(html, onDone) {
+  if (_printHtmlIOSWindow(html, onDone)) return true;
   let st = document.getElementById('ios-print-style');
   if (!st) {
     st = document.createElement('style');
