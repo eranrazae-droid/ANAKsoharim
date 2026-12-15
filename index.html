@@ -662,7 +662,8 @@ display:none !important;
               <div style="font-size:20px;font-weight:900;margin-bottom:16px;text-align:center;color:#1a1a1a">🔍 מצאו את הרכב המושלם</div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
                 <select id="heroPickBrand" onchange="heroPickModels()" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">יצרן</option></select>
-                <select id="heroPickModel" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">דגם</option></select>
+                <select id="heroPickModel" onchange="heroPickSubModels()" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">דגם</option></select>
+                <select id="heroPickSubModel" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">תת דגם</option></select>
                 <div style="position:relative;min-width:0">
                   <button type="button" id="heroCatBtn" onclick="toggleHeroCatPanel(event)" style="width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff;cursor:pointer">כל הקטגוריות ▾</button>
                   <div id="heroCatPanel" class="hidden" style="position:absolute;z-index:60;top:calc(100% + 6px);right:0;left:0;max-height:260px;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px">
@@ -2511,29 +2512,38 @@ display:none !important;
     function heroPickModels(){
       const msel=document.getElementById('heroPickModel'); if(!msel) return;
       const brand=(document.getElementById('heroPickBrand')||{}).value||'';
-      const models=[...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
-      msel.innerHTML='<option value="">דגם</option>'+models.map(m=>'<option>'+m+'</option>').join('');
+      const fams=[...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>_modelFamily(c)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      msel.innerHTML='<option value="">דגם</option>'+fams.map(f=>'<option>'+f+'</option>').join('');
+      heroPickSubModels();
+    }
+    function heroPickSubModels(){
+      const sel=document.getElementById('heroPickSubModel'); if(!sel) return;
+      const brand=(document.getElementById('heroPickBrand')||{}).value||'';
+      const fam=(document.getElementById('heroPickModel')||{}).value||'';
+      const subs=[...new Set(cars.filter(c=>(!brand||c.brand===brand)&&(!fam||_modelFamily(c)===fam)).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      sel.innerHTML='<option value="">תת דגם</option>'+subs.map(m=>'<option>'+m+'</option>').join('');
     }
     function heroPickGo(){
       const brand=(document.getElementById('heroPickBrand')||{}).value||'';
-      const model=(document.getElementById('heroPickModel')||{}).value||'';
-      if(brand&&model){ const car=cars.find(c=>c.brand===brand&&c.model===model); if(car){ openCar(car.id); return; } }
+      const fam=(document.getElementById('heroPickModel')||{}).value||'';
+      const sub=(document.getElementById('heroPickSubModel')||{}).value||'';
+      if(brand&&sub){ const car=cars.find(c=>c.brand===brand&&c.model===sub); if(car){ openCar(car.id); return; } }
       showPage('catalogPage');
       setTimeout(function(){
         const bsel=document.getElementById('filterBrand'); if(bsel&&brand){ bsel.value=brand; onBrandChange(); }
-        window._selModels = model ? [model] : []; if(typeof populateModels==='function') populateModels();
+        const fsel=document.getElementById('filterModel'); if(fsel) fsel.value=fam||''; if(typeof populateSubModels==='function') populateSubModels();
+        const ssel=document.getElementById('filterSubModel'); if(ssel) ssel.value=sub||'';
         filterCatalog();
       },60);
     }
     // חיפוש מורחב מדף הבית - מעביר לקטלוג עם כל הסינונים
     function heroSearchFull(){
       const g=function(id){return (document.getElementById(id)||{}).value||'';};
-      const b=g('heroPickBrand'),m=g('heroPickModel'),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
+      const b=g('heroPickBrand'),fam=g('heroPickModel'),sub=g('heroPickSubModel'),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
-        const _heroCar = (b&&m) ? cars.find(c=>c.brand===b&&c.model===m) : null;
-        s('filterBrand',b); if(typeof populateModels==='function') populateModels(); s('filterModel', m?(_heroCar?_modelFamily(_heroCar):_modelFamily(m,b)):''); if(typeof populateSubModels==='function') populateSubModels(); s('filterSubModel',m);
+        s('filterBrand',b); if(typeof populateModels==='function') populateModels(); s('filterModel', fam||''); if(typeof populateSubModels==='function') populateSubModels(); s('filterSubModel', sub||'');
         window._selEngines = eArr.slice(); if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
         window._selCats = cArr.slice();
         const cb=document.getElementById('filterCatBtn'), cp=document.getElementById('filterCatPanel');
