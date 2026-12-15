@@ -760,7 +760,8 @@
     </div>
     <div class="form-grid">
       <div class="form-group"><label>יצרן</label><input id="e-brand"/></div>
-      <div class="form-group"><label>דגם</label><input id="e-model"/></div>
+      <div class="form-group"><label>דגם (משפחה)</label><input id="e-model" placeholder="סטאריי - STARRAY"/></div>
+      <div class="form-group"><label>תת דגם (גרסה)</label><input id="e-submodel" placeholder="EM-I ULTRA 1.5"/></div>
       <div class="form-group"><label>שנה</label><input id="e-year"/></div>
       <div class="form-group"><label>באדג'</label><input id="e-badge"/></div>
       <div class="form-group">
@@ -4526,7 +4527,8 @@
     if(!c) return;
     editingId = id;
     document.getElementById('e-brand').value = c.brand;
-    document.getElementById('e-model').value = c.model;
+    document.getElementById('e-model').value = c.modelFamily || c.model || '';
+    document.getElementById('e-submodel').value = c.subModel || '';
     document.getElementById('e-year').value = c.year;
     document.getElementById('e-badge').value = c.badge||'';
     document.getElementById('e-cat').value = c.category;
@@ -4937,9 +4939,14 @@
         specData['אבזור']['דלת תא מטען חשמלית'] = document.getElementById('sp_דלת_תא_מטען_חשמלית').value.trim();
         specData['אבזור']['אבזור נוסף'] = document.getElementById('sp_אבזור_נוסף').value.trim();
         specData['אבזור']['אבזור בתוספת תשלום'] = document.getElementById('sp_אבזור_בתוספת_תשלום').value.trim();
+      const _famV=(document.getElementById('e-model').value||'').trim();
+      const _subV=(document.getElementById('e-submodel').value||'').trim();
+      const _modelCombined=(_famV+(_subV?(' '+_subV):'')).trim();
       return {...c,
         brand: document.getElementById('e-brand').value.trim()||c.brand,
-        model: document.getElementById('e-model').value.trim()||c.model,
+        model: _modelCombined||c.model,
+        modelFamily: _famV||undefined,
+        subModel: _subV||undefined,
         year: document.getElementById('e-year').value||c.year,
         badge: document.getElementById('e-badge').value.trim()||c.badge,
         category: document.getElementById('e-cat').value,
