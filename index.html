@@ -845,8 +845,11 @@ display:none !important;
               <select id="filterBrand" onchange="onBrandChange()">
                 <option value="">כל היצרנים</option>
               </select>
-              <select id="filterModel" onchange="filterCatalog()">
+              <select id="filterModel" onchange="onFamilyChange()">
                 <option value="">כל הדגמים</option>
+              </select>
+              <select id="filterSubModel" onchange="filterCatalog()">
+                <option value="">כל תתי הדגמים</option>
               </select>
               <div style="position:relative">
                 <button type="button" id="filterCatBtn" onclick="toggleCatPanel(event)" style="width:100%;padding:16px 18px;border-radius:18px;border:1px solid var(--line);background:#fff;text-align:right;direction:rtl;cursor:pointer;color:var(--text);font:inherit">כל הקטגוריות ▾</button>
@@ -2408,13 +2411,35 @@ display:none !important;
       const cur = sel.value;
       sel.innerHTML = '<option value="">כל היצרנים</option>' + brands.map(b=>'<option'+(b===cur?' selected':'')+'>'+b+'</option>').join('');
     }
+    // משפחת הדגם = המילה הראשונה בדגם אחרי הסרת שם היצרן (עברית ואנגלית) אם חוזר בתחילת הדגם
+    function _modelFamily(c, brandArg){
+      var m, brand, raw;
+      if(c && typeof c==='object'){ m=c.model; brand=c.brand; raw=c._rawBrand; }
+      else { m=c; brand=brandArg; raw=''; }
+      m=(m||'').toString().trim(); if(!m) return '';
+      var bw=[]; [brand,raw].forEach(function(x){ (x||'').toString().trim().toUpperCase().split(/\s+/).forEach(function(w){ if(w) bw.push(w); }); });
+      var mwords=m.split(/\s+/);
+      while(mwords.length>1 && bw.indexOf(mwords[0].toUpperCase())>=0) mwords.shift();
+      return mwords[0]||m;
+    }
     function populateModels(){
       const sel = document.getElementById('filterModel'); if(!sel) return;
       const brand = (document.getElementById('filterBrand')||{}).value||'';
-      const models = [...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      const fams = [...new Set(cars.filter(c=>!brand||c.brand===brand).map(c=>_modelFamily(c)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
       const cur = sel.value;
-      sel.innerHTML = '<option value="">כל הדגמים</option>' + models.map(m=>'<option'+(m===cur?' selected':'')+'>'+m+'</option>').join('');
+      sel.innerHTML = '<option value="">כל הדגמים</option>' + fams.map(f=>'<option'+(f===cur?' selected':'')+'>'+f+'</option>').join('');
+      populateSubModels();
     }
+    // תת-דגם = הדגם המלא (הגרסה) לפי היצרן + משפחת הדגם שנבחרה
+    function populateSubModels(){
+      const sel = document.getElementById('filterSubModel'); if(!sel) return;
+      const brand = (document.getElementById('filterBrand')||{}).value||'';
+      const fam = (document.getElementById('filterModel')||{}).value||'';
+      const subs = [...new Set(cars.filter(c=>(!brand||c.brand===brand)&&(!fam||_modelFamily(c)===fam)).map(c=>c.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">כל תתי הדגמים</option>' + subs.map(m=>'<option'+(m===cur?' selected':'')+'>'+m+'</option>').join('');
+    }
+    function onFamilyChange(){ populateSubModels(); filterCatalog(); }
     function onModelCheck(){
       const panel = document.getElementById('filterModelPanel'); if(!panel) return;
       window._selModels = [...panel.querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
@@ -2507,7 +2532,8 @@ display:none !important;
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
-        s('filterBrand',b); if(typeof populateModels==='function') populateModels(); s('filterModel',m);
+        const _heroCar = (b&&m) ? cars.find(c=>c.brand===b&&c.model===m) : null;
+        s('filterBrand',b); if(typeof populateModels==='function') populateModels(); s('filterModel', m?(_heroCar?_modelFamily(_heroCar):_modelFamily(m,b)):''); if(typeof populateSubModels==='function') populateSubModels(); s('filterSubModel',m);
         window._selEngines = eArr.slice(); if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
         window._selCats = cArr.slice();
         const cb=document.getElementById('filterCatBtn'), cp=document.getElementById('filterCatPanel');
@@ -2523,18 +2549,20 @@ display:none !important;
       const search = (document.getElementById('searchInput')||{}).value||'';
       const brand = (document.getElementById('filterBrand')||{}).value||'';
       const model = (document.getElementById('filterModel')||{}).value||'';
+      const subModel = (document.getElementById('filterSubModel')||{}).value||'';
       const selCats = window._selCats || [];
       const selEngines = window._selEngines || [];
       const priceMin = Number((document.getElementById('filterPriceMin')||{}).value||0);
       const priceMax = Number((document.getElementById('filterPriceMax')||{}).value||0);
       const monthlyRange = (document.getElementById('filterMonthly')||{}).value||'';
       const enriched = cars.map(enrich);
-      const anyFilter = search || brand || model || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
+      const anyFilter = search || brand || model || subModel || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
       const catMatch = (c,cat)=> cat==='7 מקומות' ? is7Seats(c) : ((c.category||'').includes(cat) || ((c.category||'').length>0 && cat.indexOf(c.category)>=0));
       const filtered = enriched.filter(c=>{
         const matchSearch = !search || (c.brand+' '+c.model).toLowerCase().includes(search.toLowerCase());
         const matchBrand = !brand || c.brand === brand;
-        const matchModel = !model || c.model === model;
+        const matchModel = !model || _modelFamily(c) === model;
+        const matchSub = !subModel || c.model === subModel;
         const matchCat = !selCats.length || selCats.some(cat=>catMatch(c,cat));
         const matchEngine = !selEngines.length || selEngines.includes(engineType(c));
         let matchPrice = true;
@@ -2546,7 +2574,7 @@ display:none !important;
           const m = financeLowest((Number(c.autodealerPriceNumber)||0) + (Number(c.licenseFee)||0));
           matchMonthly = m >= min && m <= max;
         }
-        return matchSearch && matchBrand && matchModel && matchCat && matchEngine && matchPrice && matchMonthly;
+        return matchSearch && matchBrand && matchModel && matchSub && matchCat && matchEngine && matchPrice && matchMonthly;
       });
       const sort = (document.getElementById('filterSort')||{}).value||'';
       const el = document.getElementById('catalogCars');
