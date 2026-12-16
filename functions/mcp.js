@@ -1077,11 +1077,14 @@ module.exports = function makeMcp(deps) {
   function loginPage(res, p, client, error) {
     const hidden = ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"]
       .map((k) => `<input type="hidden" name="${k}" value="${esc(p[k] || "")}">`).join("");
-    let host = ""; try { host = new URL(p.redirect_uri).hostname; } catch (e) {}
+    let host = "", origin = ""; try { const u = new URL(p.redirect_uri); host = u.hostname; origin = u.origin; } catch (e) {}
+    const nonce = rnd(16);
     res.set("Content-Type", "text/html; charset=utf-8");
     res.set("Cache-Control", "no-store");
     res.set("X-Frame-Options", "DENY");
-    res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+    /* form-action חל גם על ההפניה שאחרי השליחה. אם כתובת החזרה של Claude לא
+       מופיעה כאן, הדפדפן חוסם את החזרה בשקט — הכפתור "לא עושה כלום". */
+    res.set("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self' ${origin}; frame-ancestors 'none'`);
     res.status(error ? 401 : 200).send(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>חיבור לאפליקציית התפעול</title><style>
 body{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
@@ -1089,16 +1092,31 @@ body{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#f
 h1{font-size:20px;margin:0 0 6px}p{color:#475569;font-size:14px;line-height:1.5;margin:0 0 14px}
 label{display:block;font-weight:700;font-size:14px;margin:12px 0 6px}input[type=tel],input[type=password]{width:100%;box-sizing:border-box;border:2px solid #cbd5e1;border-radius:10px;padding:11px;font-size:16px;direction:ltr;text-align:right}
 button{width:100%;margin-top:18px;background:#0f172a;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:800;cursor:pointer}
-.e{background:#fee2e2;color:#991b1b;border-radius:10px;padding:10px;font-weight:700;font-size:14px;margin-bottom:8px}.s{font-size:12.5px;color:#64748b;margin-top:14px}
+.e{background:#fee2e2;color:#991b1b;border-radius:10px;padding:10px;font-weight:700;font-size:14px;margin:8px 0}.w{text-align:center;color:#475569;font-weight:700;margin-top:10px}[hidden]{display:none!important}.s{font-size:12.5px;color:#64748b;margin-top:14px}
 </style></head><body><form class="c" method="post" action="/authorize">
 <h1>🔐 חיבור לאפליקציית התפעול</h1>
 <p><b>${esc(client.client_name || "Claude")}</b> מבקש גישה למשימות, מצברים, איסוף, נסיעות מבחן ובורות.</p>
 ${error ? `<div class="e">${esc(error)}</div>` : ""}
-<label for="ph">טלפון</label><input id="ph" type="tel" name="phone" autocomplete="username" required>
+<label for="ph">טלפון</label><input id="ph" type="tel" name="phone" autocomplete="username" value="${esc(p.phone || "")}" required>
 <label for="pw">סיסמה</label><input id="pw" type="password" name="password" autocomplete="current-password" required>
-${hidden}<button type="submit">כניסה ואישור</button>
+${hidden}<button type="submit" id="go">כניסה ואישור</button>
+<div class="w" id="wait" hidden>⏳ מתחבר…</div>
+<div class="e" id="slow" hidden>החזרה ל-Claude לא הושלמה. סגור את החלון ונסה להתחבר שוב. אם זה חוזר, צלם את המסך ושלח למנהל המערכת.</div>
 <div class="s">אחרי הכניסה החיבור יחזור אל: <b dir="ltr">${esc(host)}</b></div>
-</form></body></html>`);
+</form><script nonce="${nonce}">
+document.querySelector("form").addEventListener("submit", function (ev) {
+  var b = document.getElementById("go");
+  if (b.disabled) { ev.preventDefault(); return; }
+  b.disabled = true; b.style.opacity = ".6";
+  document.getElementById("wait").hidden = false;
+  document.getElementById("slow").hidden = true;
+  setTimeout(function () {
+    b.disabled = false; b.style.opacity = "";
+    document.getElementById("wait").hidden = true;
+    document.getElementById("slow").hidden = false;
+  }, 15000);
+});
+</script></body></html>`);
   }
 
   async function loadClient(id) {
@@ -1210,14 +1228,21 @@ ${hidden}<button type="submit">כניסה ואישור</button>
       return res.status(400).send("PKCE חסר");
     }
     if (req.method === "GET") return loginPage(res, p, client);
+    try { return await finishLogin(req, res, p, client, back); }
+    catch (e) {
+      console.error("mcp authorize failed", e);
+      return loginPage(res, p, client, "תקלה בשרת בזמן הכניסה. נסה שוב בעוד רגע.");
+    }
+  }
 
+  async function finishLogin(req, res, p, client, back) {
     // POST — כניסה. אפשר גם אסימון Firebase (id_token) במקום טלפון וסיסמה — לבדיקות אוטומטיות.
     let uid;
     try {
       if (p.id_token) uid = (await getAuth().verifyIdToken(String(p.id_token))).uid;
       else uid = await signIn(p.phone, p.password);
     } catch (e) {
-      return loginPage(res, p, client, e instanceof UserError ? e.message : "הכניסה נכשלה.");
+      return loginPage(res, p, client, e instanceof UserError ? e.message : "תקלה בשרת בזמן הכניסה. נסה שוב בעוד רגע.");
     }
     if (!(await userAllowed(uid))) return loginPage(res, p, client, "המשתמש הזה אינו מורשה לחיבור. יש להתחבר עם המשתמש הייעודי.");
     const code = rnd(32);
