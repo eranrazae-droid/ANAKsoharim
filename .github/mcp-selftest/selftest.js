@@ -75,7 +75,9 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
     for (const [label, engine] of [["chromium", chromium], ["webkit (Safari)", webkit]]) {
       const br = await engine.launch();
       const pg = await br.newPage();
-      let back = null;
+      let back = null; const cons = [];
+      pg.on("console", (m) => cons.push(m.text().slice(0, 140)));
+      pg.on("requestfailed", (r) => cons.push("failed: " + r.url().replace(/\?.*/, "") + " " + (r.failure() || {}).errorText));
       await pg.route("https://claude.ai/**", (rt) => { back = rt.request().url(); rt.fulfill({ status: 200, body: "ok" }); });
       await pg.goto(BASE + "/authorize?" + new URLSearchParams({ ...q, state: "browser-state" }));
       await pg.evaluate((t) => { const f = document.querySelector("form"); const i = document.createElement("input"); i.type = "hidden"; i.name = "id_token"; i.value = t; f.appendChild(i); }, si.idToken);
@@ -83,7 +85,12 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
       await pg.click("#go");
       for (let k = 0; k < 40 && !back; k++) await pg.waitForTimeout(250);
       const bu = back ? new URL(back) : null;
-      check(!!bu && bu.searchParams.get("state") === "browser-state" && !!bu.searchParams.get("code"), `${label}: login page returns to claude.ai with state + code`);
+      const okB = !!bu && bu.searchParams.get("state") === "browser-state" && !!bu.searchParams.get("code");
+      check(okB, `${label}: login page returns to claude.ai with state + code`);
+      if (!okB) {
+        const errTxt = await pg.locator(".e:not([hidden])").first().textContent().catch(() => "");
+        console.log(`   page: ${pg.url().replace(/\?.*/, "")} | error box: ${errTxt} | console: ${cons.join(" || ")}`);
+      }
       await br.close();
     }
   }
