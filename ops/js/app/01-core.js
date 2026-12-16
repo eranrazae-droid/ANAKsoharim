@@ -677,7 +677,12 @@ function editAppUser(uid) {
   document.getElementById('usr-name').value = u.name || '';
   document.getElementById('usr-phone').value = u.phone || '';
   document.getElementById('usr-pass').value = '';
-  document.getElementById('usr-name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // שדות העריכה יושבים בתיבת "הוספת משתמש" — אם היא סגורה, פותחים אותה, אחרת לא רואים מה לערוך
+  const box = document.getElementById('usr-add-box');
+  if (box && box.style.display === 'none') _toggleBox('usr-add-box', 'usr-add-btn', '➕ הוספת משתמש', '✖ סגור הוספה');
+  const pass = document.getElementById('usr-pass');
+  pass.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { try { pass.focus(); } catch (e) {} }, 300);
   showToast(`✏️ עורך את ${u.name} — סיסמה ריקה תישאר כמו שהיא`);
 }
 window.editAppUser = editAppUser;
