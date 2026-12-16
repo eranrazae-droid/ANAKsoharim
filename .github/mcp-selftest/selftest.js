@@ -5,7 +5,7 @@
                 נערכת, מסומנת ומועברת לארכיון, ובדיקה שהכול נרשם ב-mcp_log. */
 const crypto = require("crypto");
 const path = require("path");
-const fnm = (m) => require(path.join(__dirname, "../../functions/node_modules", m));
+const fnm = require("module").createRequire(path.join(__dirname, "../../functions/package.json"));
 const { initializeApp, cert } = fnm("firebase-admin/app");
 const { getAuth } = fnm("firebase-admin/auth");
 const { getFirestore } = fnm("firebase-admin/firestore");
