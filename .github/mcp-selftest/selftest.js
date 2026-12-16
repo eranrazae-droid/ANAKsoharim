@@ -77,6 +77,8 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
       const pg = await br.newPage();
       let back = null; const cons = [];
       pg.on("console", (m) => cons.push(m.text().slice(0, 140)));
+      // כרום לא מעביר דרך route בקשה שנוצרה מהפניה — תופסים את הבקשה עצמה
+      pg.on("request", (r) => { if (!back && r.url().startsWith(RU)) back = r.url(); });
       pg.on("requestfailed", (r) => cons.push("failed: " + r.url().replace(/\?.*/, "") + " " + (r.failure() || {}).errorText));
       await pg.route("https://claude.ai/**", (rt) => { back = rt.request().url(); rt.fulfill({ status: 200, body: "ok" }); });
       await pg.goto(BASE + "/authorize?" + new URLSearchParams({ ...q, state: "browser-state" }));
