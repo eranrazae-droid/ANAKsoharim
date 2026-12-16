@@ -51,7 +51,18 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
   const q = { response_type: "code", client_id: cid, redirect_uri: RU, state: "s", code_challenge: chal, code_challenge_method: "S256", scope: "ops" };
   x = await j("/authorize?" + new URLSearchParams(q)); check(x.r.status === 200 && String(x.b).includes("טלפון"), "login page renders");
   x = await j("/authorize", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...q, phone: PHONE, password: "wrong-password-xyz" }).toString() });
-  check(x.r.status === 401, "wrong password refused");
+  check(x.r.status === 401 && String(x.b).includes("שגויים"), "wrong password refused (Firebase answered)");
+  if (MODE === "write") {
+    // כניסה אמיתית בטלפון וסיסמה — רק כל עוד המנהל עוד לא קבע סיסמה למשתמש
+    const ud = (await db.collection("users").doc(u.uid).get()).data() || {};
+    if (!ud.passwordChangedAt) {
+      const tmp = crypto.randomBytes(18).toString("base64url");
+      await auth.updateUser(u.uid, { password: tmp });
+      const y = await j("/authorize", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...q, phone: PHONE, password: tmp }).toString() });
+      check(y.r.status === 302, "phone + password sign-in → code");
+      await auth.updateUser(u.uid, { password: crypto.randomBytes(24).toString("base64url") });   // שוב סיסמה שאיש לא יודע
+    } else console.log("password already set by the manager — password sign-in not tested");
+  }
   x = await j("/authorize", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...q, id_token: si.idToken }).toString() });
   const loc = x.r.headers.get("location") || "";
   check(x.r.status === 302 && loc.startsWith(RU), "authorize → code");
