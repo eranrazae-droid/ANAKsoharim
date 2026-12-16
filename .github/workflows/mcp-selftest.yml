@@ -1,0 +1,24 @@
+# בדיקת שרת ה-MCP מול הייצור. רצה כשמשנים את קבצי הבדיקה (MODE: read / write).
+name: MCP self-test
+on:
+  push:
+    branches: [claude/charming-archimedes-nlfl58]
+    paths: ['.github/mcp-selftest/**', '.github/workflows/mcp-selftest.yml']
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install functions dependencies
+        run: npm --prefix functions install --no-audit --no-fund
+      - name: Write service account
+        run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
+      - name: Self-test
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: node .github/mcp-selftest/selftest.js "$(cat .github/mcp-selftest/MODE)"
