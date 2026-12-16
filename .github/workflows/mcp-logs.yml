@@ -1,0 +1,33 @@
+# יומן הבקשות של שרת ה-MCP (24 שעות). הריפו ציבורי: רק שיטה, נתיב, סטטוס, שעה וסוג דפדפן — בלי פרמטרים.
+name: MCP logs
+on:
+  push:
+    branches: [claude/charming-archimedes-nlfl58]
+    paths: ['.github/workflows/mcp-logs.yml']
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Write service account
+        run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
+      - name: Read logs
+        run: |
+          gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" >/dev/null 2>&1
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="mcp" AND httpRequest.requestMethod!=""' \
+            --project anak-soharim --freshness=2d --limit=80 --order=asc \
+            --format='value(timestamp,httpRequest.requestMethod,httpRequest.status,httpRequest.requestUrl,httpRequest.userAgent)' \
+            | python3 -c "
+          import sys,re
+          for l in sys.stdin:
+            p=l.rstrip('\n').split('\t')
+            if len(p)<4: continue
+            url=re.sub(r'\?.*','?…',re.sub(r'^https://[^/]+','',p[3]))
+            ua=p[4] if len(p)>4 else ''
+            ua='iPhone' if 'iPhone' in ua else ('Claude' if 'Claude' in ua or 'python' in ua.lower() or 'node' in ua.lower() else ua[:30])
+            print(p[0][:19],p[1],p[2],url,ua)
+          "
+          echo '--- app errors ---'
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="mcp" AND severity>=WARNING' \
+            --project anak-soharim --freshness=2d --limit=30 --format='value(timestamp,severity,textPayload)' | cut -c1-200 | grep -v '[0-9]\{7,8\}' || true
