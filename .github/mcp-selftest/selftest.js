@@ -67,6 +67,26 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
   const loc = x.r.headers.get("location") || "";
   check(x.r.status === 302 && loc.startsWith(RU), "authorize → code");
   const code = new URL(loc).searchParams.get("code");
+
+  // כניסה בדפדפן אמיתי: הדפדפן אוכף את מדיניות האבטחה של הדף, כולל על ההפניה חזרה
+  // ל-claude.ai — זה מה שנחסם בשקט באייפון. הבדיקה עוצרת בכתובת החזרה ולא פונה ל-Claude.
+  {
+    const { chromium, webkit } = require("playwright");
+    for (const [label, engine] of [["chromium", chromium], ["webkit (Safari)", webkit]]) {
+      const br = await engine.launch();
+      const pg = await br.newPage();
+      let back = null;
+      await pg.route("https://claude.ai/**", (rt) => { back = rt.request().url(); rt.fulfill({ status: 200, body: "ok" }); });
+      await pg.goto(BASE + "/authorize?" + new URLSearchParams({ ...q, state: "browser-state" }));
+      await pg.evaluate((t) => { const f = document.querySelector("form"); const i = document.createElement("input"); i.type = "hidden"; i.name = "id_token"; i.value = t; f.appendChild(i); }, si.idToken);
+      await pg.fill("#ph", PHONE); await pg.fill("#pw", "unused");
+      await pg.click("#go");
+      for (let k = 0; k < 40 && !back; k++) await pg.waitForTimeout(250);
+      const bu = back ? new URL(back) : null;
+      check(!!bu && bu.searchParams.get("state") === "browser-state" && !!bu.searchParams.get("code"), `${label}: login page returns to claude.ai with state + code`);
+      await br.close();
+    }
+  }
   x = await j("/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: ver, client_id: cid, redirect_uri: RU }).toString() });
   check(!!x.b.access_token, "token exchange");
   const AT = x.b.access_token;

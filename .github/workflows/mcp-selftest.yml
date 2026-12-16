@@ -16,9 +16,14 @@ jobs:
           node-version: '22'
       - name: Install functions dependencies
         run: npm --prefix functions install --no-audit --no-fund
+      - name: Install browsers
+        run: |
+          npm i --no-save --prefix .github/mcp-selftest playwright@1.48.2
+          .github/mcp-selftest/node_modules/.bin/playwright install --with-deps chromium webkit
       - name: Write service account
         run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
       - name: Self-test
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          NODE_PATH: ${{ github.workspace }}/.github/mcp-selftest/node_modules
         run: node .github/mcp-selftest/selftest.js "$(cat .github/mcp-selftest/MODE)"
