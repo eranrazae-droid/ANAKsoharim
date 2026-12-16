@@ -1067,7 +1067,9 @@ module.exports = function makeMcp(deps) {
       const code = j?.error?.message || "";
       if (/TOO_MANY_ATTEMPTS/.test(code)) fail("יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.");
       if (/USER_DISABLED/.test(code)) fail("המשתמש מנותק.");
-      fail("טלפון או סיסמה שגויים.");
+      if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL|MISSING_PASSWORD/.test(code)) fail("טלפון או סיסמה שגויים.");
+      console.error("mcp sign-in failed", r.status, code);
+      fail("הכניסה נכשלה בגלל תקלה בשרת. נסה שוב בעוד רגע.");
     }
     return j.localId;
   }
