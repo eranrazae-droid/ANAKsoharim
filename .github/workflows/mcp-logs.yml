@@ -16,7 +16,7 @@ jobs:
         run: |
           gcloud auth activate-service-account --key-file "$RUNNER_TEMP/sa.json" >/dev/null 2>&1
           gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="mcp" AND httpRequest.requestMethod!=""' \
-            --project anak-soharim --freshness=2d --limit=80 --order=asc \
+            --project anak-soharim --freshness=2d --limit=60 --order=desc \
             --format='value(timestamp,httpRequest.requestMethod,httpRequest.status,httpRequest.requestUrl,httpRequest.userAgent)' \
             | python3 -c "
           import sys,re
@@ -25,7 +25,7 @@ jobs:
             if len(p)<4: continue
             url=re.sub(r'\?.*','?…',re.sub(r'^https://[^/]+','',p[3]))
             ua=p[4] if len(p)>4 else ''
-            ua='iPhone' if 'iPhone' in ua else ('Claude' if 'Claude' in ua or 'python' in ua.lower() or 'node' in ua.lower() else ua[:30])
+            ua='iPhone' if 'iPhone' in ua else ('selftest(node)' if ua.lower().startswith('node') else ua[:40])
             print(p[0][:19],p[1],p[2],url,ua)
           "
           echo '--- app errors ---'
