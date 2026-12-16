@@ -3250,3 +3250,12 @@ exports.aiReadDoc = onCall({ region: USERS_REGION, timeoutSeconds: 300, memory: 
   }
   throw new HttpsError(/: 429/.test(lastErr) ? "resource-exhausted" : "internal", "הקריאה נכשלה");
 });
+
+/* ═══════════════════════════════════════════════════════════════════
+   שרת MCP — חיבור של Claude לאפליקציה (מחבר מותאם אישית).
+   הקוד כולו ב-mcp.js. הכתובת לחיבור: כתובת ה-run.app של הפונקציה + /mcp.
+═══════════════════════════════════════════════════════════════════ */
+exports.mcp = onRequest(
+  { region: "europe-west1", timeoutSeconds: 120, memory: "512MiB", maxInstances: 5, invoker: "public" },
+  require("./mcp")({ db, FieldValue, getAuth, pushSendTo: _pushSendTo, govFetch: _govFetch }),
+);
