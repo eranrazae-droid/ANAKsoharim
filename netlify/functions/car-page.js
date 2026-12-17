@@ -63,7 +63,10 @@ exports.handler = async (event) => {
 
   const name = ((car.brand||'') + ' ' + (car.model||'')).trim();
   const yr = car.year ? (' ' + car.year) : '';
-  const priceNum = Number(car.autodealerPriceNumber)||0;
+  // מחיר דיל = מחיר אוטודילר + אגרת רישוי (על הכביש), בדיוק כמו שהאתר מציג
+  const sellNum = Number(car.autodealerPriceNumber)||0;
+  const licNum = Number(car.licenseFee)||0;
+  const priceNum = sellNum>1 ? (sellNum + licNum) : 0;
   const monthlyNum = priceNum>1 ? Math.round(balloon50(priceNum)) : 0;
 
   // כותרת בפורמט: "יונדאי טוסון 2026 0 ק״מ - מחיר דיל | אוטודילר"
