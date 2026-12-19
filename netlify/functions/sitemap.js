@@ -44,5 +44,5 @@ exports.handler = async () => {
     urls.map(u => '  <url>\n    <loc>' + xmlEsc(u.loc) + '</loc>\n    <changefreq>' + u.freq + '</changefreq>\n    <priority>' + u.pri + '</priority>\n  </url>').join('\n') +
     '\n</urlset>\n';
 
-  return { statusCode:200, headers:{ 'Content-Type':'application/xml; charset=utf-8', 'Cache-Control':'public, max-age=3600' }, body };
+  return { statusCode:200, headers:{ 'Content-Type':'application/xml; charset=utf-8', 'Cache-Control':'public, max-age=3600', 'Netlify-CDN-Cache-Control':'public, s-maxage=21600, stale-while-revalidate=86400' }, body };
 };

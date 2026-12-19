@@ -80,7 +80,7 @@ exports.handler = async () => {
     });
     return {
       statusCode: 200,
-      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'public, max-age=1800', 'Access-Control-Allow-Origin': '*' },
+      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'public, max-age=1800', 'Netlify-CDN-Cache-Control': 'public, s-maxage=10800, stale-while-revalidate=86400', 'Access-Control-Allow-Origin': '*' },
       body: lines.join('\n')
     };
   } catch (e) {

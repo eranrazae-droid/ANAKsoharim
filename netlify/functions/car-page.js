@@ -51,7 +51,7 @@ exports.handler = async (event) => {
   if(!car){
     html = html
       .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, '<meta name="robots" content="noindex, follow" />');
-    return { statusCode:200, headers:{ 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=120' }, body: html };
+    return { statusCode:200, headers:{ 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=300', 'Netlify-CDN-Cache-Control':'public, s-maxage=1800, stale-while-revalidate=86400' }, body: html };
   }
 
   // דה-דופ: מציאת ה"מנצח" (מזהה מספרי גבוה ביותר) בין רכבים זהים
@@ -108,7 +108,7 @@ exports.handler = async (event) => {
 
   return {
     statusCode: 200,
-    headers: { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=300' },
+    headers: { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=300', 'Netlify-CDN-Cache-Control':'public, s-maxage=1800, stale-while-revalidate=86400' },
     body: html
   };
 };

@@ -84,7 +84,7 @@ exports.handler = async () => {
       ' <link>' + SITE + '</link>\n' +
       ' <description>רכבים חדשים 0 ק"מ במחירי דיל</description>' +
       items + '\n </channel>\n</rss>\n';
-    return { statusCode:200, headers:{ 'Content-Type':'application/xml; charset=utf-8', 'Cache-Control':'public, max-age=1800', 'Access-Control-Allow-Origin':'*' }, body: xml };
+    return { statusCode:200, headers:{ 'Content-Type':'application/xml; charset=utf-8', 'Cache-Control':'public, max-age=1800', 'Netlify-CDN-Cache-Control':'public, s-maxage=10800, stale-while-revalidate=86400', 'Access-Control-Allow-Origin':'*' }, body: xml };
   } catch (e) {
     return { statusCode:502, headers:{ 'Content-Type':'text/plain' }, body:'feed error: ' + String(e) };
   }

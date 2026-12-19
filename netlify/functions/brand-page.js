@@ -114,5 +114,5 @@ exports.handler = async (event) => {
     'דוד רזיאל 4, ראשון לציון · 050-839-6030 · <a href="'+SITE+'/">לכל המלאי »</a></div>'+
     '</body></html>';
 
-  return { statusCode:200, headers:{ 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=600' }, body: html };
+  return { statusCode:200, headers:{ 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'public, max-age=600', 'Netlify-CDN-Cache-Control':'public, s-maxage=3600, stale-while-revalidate=86400' }, body: html };
 };
