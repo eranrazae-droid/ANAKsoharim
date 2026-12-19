@@ -687,6 +687,7 @@ display:none !important;
                     <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#000"><input type="checkbox" value="דיזל" onchange="onHeroEngineCheck()" style="width:16px;height:16px;accent-color:#D4A017"> דיזל</label>
                   </div>
                 </div>
+                <select id="heroPickYear" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">כל שנות הייצור</option></select>
                 <select id="heroPriceMin" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">ממחיר</option><option value="80000">80 אלף</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option></select>
                 <select id="heroPriceMax" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff"><option value="">עד מחיר</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option><option value="999999">ללא הגבלה</option></select>
                 <select id="heroMonthly" style="min-width:0;padding:12px;border-radius:12px;border:1px solid #e5e7eb;font-size:14px;direction:rtl;text-align:right;color:#000;font-weight:700;background:#fff">
@@ -2520,6 +2521,8 @@ display:none !important;
       const brands=[...new Set(cars.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
       const cur=bsel.value;
       bsel.innerHTML='<option value="">יצרן</option>'+brands.map(b=>'<option'+(b===cur?' selected':'')+'>'+b+'</option>').join('');
+      var ysel=document.getElementById('heroPickYear');
+      if(ysel){ var yc=ysel.value; var years=[...new Set(cars.map(c=>String(c.year||'').trim()).filter(Boolean))].sort((a,b)=>Number(b)-Number(a)); ysel.innerHTML='<option value="">כל שנות הייצור</option>'+years.map(y=>'<option'+(y===yc?' selected':'')+'>'+y+'</option>').join(''); }
       heroPickModels();
     }
     function heroPickModels(){
@@ -2552,7 +2555,7 @@ display:none !important;
     // חיפוש מורחב מדף הבית - מעביר לקטלוג עם כל הסינונים
     function heroSearchFull(){
       const g=function(id){return (document.getElementById(id)||{}).value||'';};
-      const b=g('heroPickBrand'),fam=g('heroPickModel'),sub=g('heroPickSubModel'),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
+      const b=g('heroPickBrand'),fam=g('heroPickModel'),sub=g('heroPickSubModel'),yr=g('heroPickYear'),cArr=(window._heroSelCats||[]),eArr=(window._heroSelEngines||[]),pMin=g('heroPriceMin'),pMax=g('heroPriceMax'),mo=g('heroMonthly'),q=g('heroFreeSearch');
       showPage('catalogPage');
       setTimeout(function(){
         const s=function(id,v){const el=document.getElementById(id); if(el) el.value=v;};
@@ -2562,6 +2565,7 @@ display:none !important;
         const cb=document.getElementById('filterCatBtn'), cp=document.getElementById('filterCatPanel');
         if(cb){ const n=window._selCats.length; cb.textContent=(n===0?'כל הקטגוריות':(n===1?window._selCats[0]:(n+' קטגוריות')))+' ▾'; }
         if(cp){ cp.querySelectorAll('input[type=checkbox]').forEach(x=>{ x.checked=window._selCats.includes(x.value); }); }
+        if(typeof populateYears==='function') populateYears(); s('filterYear', yr||'');
         s('filterPriceMin',pMin); s('filterPriceMax',pMax); s('filterMonthly',mo); s('searchInput',q);
         s('filterSort','name-asc'); // חיפוש מדף הבית → תוצאות לפי א׳-ב׳
         if(typeof filterCatalog==='function') filterCatalog();
