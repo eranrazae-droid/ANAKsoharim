@@ -877,6 +877,9 @@ display:none !important;
               </div>
               <select id="filterPriceMin" onchange="filterCatalog()"><option value="">ממחיר</option><option value="80000">80 אלף</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option></select>
               <select id="filterPriceMax" onchange="filterCatalog()"><option value="">עד מחיר</option><option value="90000">90 אלף</option><option value="100000">100 אלף</option><option value="110000">110 אלף</option><option value="120000">120 אלף</option><option value="130000">130 אלף</option><option value="140000">140 אלף</option><option value="150000">150 אלף</option><option value="160000">160 אלף</option><option value="170000">170 אלף</option><option value="180000">180 אלף</option><option value="190000">190 אלף</option><option value="200000">200 אלף</option><option value="210000">210 אלף</option><option value="220000">220 אלף</option><option value="230000">230 אלף</option><option value="240000">240 אלף</option><option value="250000">250 אלף</option><option value="999999">ללא הגבלה</option></select>
+              <select id="filterYear" onchange="filterCatalog()">
+                <option value="">כל שנות הייצור</option>
+              </select>
               <select id="filterMonthly" onchange="filterCatalog()">
                 <option value="">כל החזר חודשי</option>
                 <option value="0-1500">עד 1,500 ₪</option>
@@ -2407,7 +2410,14 @@ display:none !important;
       }
       return false;
     }
+    function populateYears(){
+      const sel = document.getElementById('filterYear'); if(!sel) return;
+      const years = [...new Set(cars.map(c=>String(c.year||'').trim()).filter(Boolean))].sort((a,b)=>Number(b)-Number(a));
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">כל שנות הייצור</option>' + years.map(y=>'<option'+(y===cur?' selected':'')+'>'+y+'</option>').join('');
+    }
     function populateBrands(){
+      populateYears();
       const sel = document.getElementById('filterBrand'); if(!sel) return;
       const brands = [...new Set(cars.map(c=>c.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
       const cur = sel.value;
@@ -2568,14 +2578,16 @@ display:none !important;
       const priceMin = Number((document.getElementById('filterPriceMin')||{}).value||0);
       const priceMax = Number((document.getElementById('filterPriceMax')||{}).value||0);
       const monthlyRange = (document.getElementById('filterMonthly')||{}).value||'';
+      const year = (document.getElementById('filterYear')||{}).value||'';
       const enriched = cars.map(enrich);
-      const anyFilter = search || brand || model || subModel || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
+      const anyFilter = search || brand || model || subModel || year || selCats.length || selEngines.length || priceMin || priceMax || monthlyRange;
       const catMatch = (c,cat)=> cat==='7 מקומות' ? is7Seats(c) : ((c.category||'').includes(cat) || ((c.category||'').length>0 && cat.indexOf(c.category)>=0));
       const filtered = enriched.filter(c=>{
         const matchSearch = !search || (c.brand+' '+c.model).toLowerCase().includes(search.toLowerCase());
         const matchBrand = !brand || c.brand === brand;
         const matchModel = !model || _modelFamily(c) === model;
         const matchSub = !subModel || _modelSub(c) === subModel;
+        const matchYear = !year || String(c.year||'').trim() === year;
         const matchCat = !selCats.length || selCats.some(cat=>catMatch(c,cat));
         const matchEngine = !selEngines.length || selEngines.includes(engineType(c));
         let matchPrice = true;
@@ -2587,7 +2599,7 @@ display:none !important;
           const m = financeLowest((Number(c.autodealerPriceNumber)||0) + (Number(c.licenseFee)||0));
           matchMonthly = m >= min && m <= max;
         }
-        return matchSearch && matchBrand && matchModel && matchSub && matchCat && matchEngine && matchPrice && matchMonthly;
+        return matchSearch && matchBrand && matchModel && matchSub && matchYear && matchCat && matchEngine && matchPrice && matchMonthly;
       });
       const sort = (document.getElementById('filterSort')||{}).value||'';
       const el = document.getElementById('catalogCars');
