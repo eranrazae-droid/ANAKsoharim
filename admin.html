@@ -370,8 +370,9 @@
               </div>
             </div>
             <div class="form-group"><label>יצרן</label><input id="f-brand" placeholder="יונדאי, BYD..."/></div>
-            <div class="form-group"><label>דגם</label><input id="f-model" placeholder="Elantra, Atto 3..."/></div>
-            <div class="form-group"><label>שנה</label><input id="f-year" value="2026"/></div>
+            <div class="form-group"><label>דגם (משפחה)</label><input id="f-model" placeholder="Elantra, Atto 3..."/></div>
+            <div class="form-group"><label>תת דגם (גרסה)</label><input id="f-submodel" placeholder="Premium HEV 1.5"/></div>
+            <div class="form-group"><label>שנה</label><input id="f-year" value="2027"/></div>
             <div class="form-group" style="grid-column:span 3">
               <label>תמונת ראשית + גלריה</label>
               <div style="border:2px dashed var(--line);border-radius:14px;padding:16px;background:#fafafa">
@@ -1822,7 +1823,9 @@
   }
   function addCar(){
     const brand=document.getElementById('f-brand').value.trim();
-    const model=document.getElementById('f-model').value.trim();
+    const famV=document.getElementById('f-model').value.trim();
+    const subV=(document.getElementById('f-submodel')?document.getElementById('f-submodel').value:'').trim();
+    const model=(famV+(subV?(' '+subV):'')).trim();
     const cat=Number(document.getElementById('f-catalog').value||0);
     const price=Number(document.getElementById('f-price').value||0);
     const missing=[];
@@ -1833,7 +1836,8 @@
     if(missing.length){toast('⚠️ חסרים שדות: '+missing.join(', '));return;}
     cars.unshift({
       id:Date.now(),brand,model,
-      year:document.getElementById('f-year').value||'2026',
+      modelFamily:famV||undefined, subModel:subV||undefined,
+      year:document.getElementById('f-year').value||'2027',
       image:document.getElementById('f-image').value.trim()||'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNTAwIiB3aWR0aD0iODAwIiBoZWlnaHQ9IjUwMCI+CiAgPHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSI1MDAiIGZpbGw9IiMwZDBkMGQiLz4KICA8cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iODAwIiBoZWlnaHQ9IjQiIGZpbGw9IiNENEEwMTciLz4KICA8cmVjdCB4PSIwIiB5PSI0OTYiIHdpZHRoPSI4MDAiIGhlaWdodD0iNCIgZmlsbD0iI0Q0QTAxNyIvPgogIDwhLS0gQ2FyIHNpbGhvdWV0dGUgLS0+CiAgPGcgb3BhY2l0eT0iMC4xMiI+CiAgICA8ZWxsaXBzZSBjeD0iMjIwIiBjeT0iMzcwIiByeD0iNzAiIHJ5PSI3MCIgZmlsbD0iI0Q0QTAxNyIvPgogICAgPGVsbGlwc2UgY3g9IjU4MCIgY3k9IjM3MCIgcng9IjcwIiByeT0iNzAiIGZpbGw9IiNENEEwMTciLz4KICAgIDxyZWN0IHg9IjEwMCIgeT0iMjgwIiB3aWR0aD0iNjAwIiBoZWlnaHQ9IjEyMCIgcng9IjIwIiBmaWxsPSIjRDRBMDE3Ii8+CiAgICA8cGF0aCBkPSJNMTgwIDI4MCBRMjIwIDE4MCAzMjAgMTcwIEw0ODAgMTcwIFE1ODAgMTgwIDYyMCAyODBaIiBmaWxsPSIjRDRBMDE3Ii8+CiAgICA8cmVjdCB4PSIyMzAiIHk9IjE4NSIgd2lkdGg9IjEwMCIgaGVpZ2h0PSI4MCIgcng9IjgiIGZpbGw9IiMwZDBkMGQiIG9wYWNpdHk9IjAuNSIvPgogICAgPHJlY3QgeD0iMzUwIiB5PSIxODUiIHdpZHRoPSIxMDAiIGhlaWdodD0iODAiIHJ4PSI4IiBmaWxsPSIjMGQwZDBkIiBvcGFjaXR5PSIwLjUiLz4KICA8L2c+CiAgPCEtLSBUZXh0IC0tPgogIDx0ZXh0IHg9IjQwMCIgeT0iMjAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iNTIiIGZvbnQtd2VpZ2h0PSI5MDAiIGZpbGw9IiNENEEwMTciPteR16fXqNeV15E8L3RleHQ+CiAgPHRleHQgeD0iNDAwIiB5PSIyNjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyMiIgZmlsbD0iI2ZmZmZmZiIgb3BhY2l0eT0iMC42Ij7Xqtee15XXoNeqINeU16jXm9eRINeq16rXoteT15vXnyDXkden16jXldeRPC90ZXh0PgogIDx0ZXh0IHg9IjQwMCIgeT0iMzEwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTYiIGZpbGw9IiNENEEwMTciIG9wYWNpdHk9IjAuOCI+QVVUT0RFQUxFUi5DTy5JTDwvdGV4dD4KPC9zdmc+',
       gallery:galleryImages.slice(),
       badge:document.getElementById('f-badge').value.trim()||'דיל חם',
@@ -1860,7 +1864,7 @@
   }
 
   function clearForm(){
-    ['f-brand','f-model','f-catalog','f-price','f-license','f-summary'].forEach(id=>document.getElementById(id).value='');
+    ['f-brand','f-model','f-submodel','f-catalog','f-price','f-license','f-summary'].forEach(id=>{var el=document.getElementById(id); if(el) el.value='';});
     document.getElementById('f-image').value='';
     document.getElementById('f-engine').value='בנזין';
     document.getElementById('f-range').value='';
@@ -1872,7 +1876,7 @@
     document.getElementById('gallery-preview').innerHTML='';
     document.getElementById('gallery-count').textContent='0 תמונות נבחרו';
     galleryImages=[];
-    document.getElementById('f-year').value='2026';
+    document.getElementById('f-year').value='2027';
     document.getElementById('f-badge').value='דיל חם';
     document.getElementById('f-catimg').value='';
     document.getElementById('f-catimg-name').textContent='לא נבחרה תמונה';
