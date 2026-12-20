@@ -7,7 +7,7 @@
      לקוח דינמי, דף כניסה עם טלפון וסיסמה של משתמש Firebase, קוד חד־פעמי
      עם PKCE, ואסימוני גישה וחידוש. רק משתמש שמסומן mcpAccess במסמך
      users שלו יכול להתחבר. בכתובת אין שום מפתח סודי.
-   • היקף: מצברים, איסוף, משימות, נסיעות מבחן ובורות (וחיפוש במגרש,
+   • היקף: מצברים, איסוף, משימות, נסיעות מבחן, בורות ויומן (וחיפוש במגרש,
      קריאה בלבד). שאר ה-collections לא נגישים.
    • כל פעולה עושה בדיוק מה שהאפליקציה עושה באותה פעולה: אותם שדות,
      אותם סטטוסים ואותן התראות (טלגרם / פוש / הודעה פנימית לנהג).
@@ -284,13 +284,13 @@ module.exports = function makeMcp(deps) {
 
   // ── חיפוש כללי לפי לוחית ──
   tool("search_by_plate", "חיפוש רכב לפי מספר רישוי",
-    "מחפש מספר רישוי בכל המודולים הנגישים: משימות, בקשות משימה, ארכיון משימות, רכבים לאיסוף, ארכיון האיסוף, נסיעות מבחן, בורות, הרכבות מצבר, בדיקות טעינה, משימות טעינה וטבלת המגרש. מספר הרישוי הוא המזהה שמחבר את כל הנתונים במערכת. מומלץ להתחיל ממנו לפני כל פעולה על רכב.",
+    "מחפש מספר רישוי בכל המודולים הנגישים: משימות, בקשות משימה, ארכיון משימות, רכבים לאיסוף, ארכיון האיסוף, נסיעות מבחן, בורות, הרכבות מצבר, בדיקות טעינה, משימות טעינה, היומן וטבלת המגרש. מספר הרישוי הוא המזהה שמחבר את כל הנתונים במערכת. מומלץ להתחיל ממנו לפני כל פעולה על רכב.",
     S({ plate: PLATE }, ["plate"]),
     async ({ plate }) => {
       const p = digits(plate);
       if (p.length < 5) fail("מספר רישוי קצר מדי");
       const cols = ["tasks", "task_requests", "tasks_archive", "pickup_cars", "pickup_archive", "test_drives", "pit_checks",
-        "battery_installs", "battery_assignments", "charging_tasks"];
+        "battery_installs", "battery_assignments", "charging_tasks", "calendar_events"];
       const out = {};
       await Promise.all(cols.map(async (c) => {
         const rows = (await all(c)).filter((r) => plateIn(r, p));
@@ -316,6 +316,7 @@ module.exports = function makeMcp(deps) {
       case "battery_installs": return { id: r.id, plate: r.plate, model: r.model, sku: r.sku, installedAt: r.installedAt, ordered: r.ordered, paidSw: r.paidSw };
       case "battery_assignments": return { id: r.id, assignedTo: r.assignedTo, status: r.status, createdAt: r.createdAt };
       case "charging_tasks": return { id: r.id, status: r.status, createdAt: r.createdAt };
+      case "calendar_events": return { id: r.id, title: r.title, date: r.date, startTime: r.startTime, repeat: r.repeat, reminderTo: r.reminderTo };
       default: return { id: r.id };
     }
   }
@@ -994,6 +995,213 @@ module.exports = function makeMcp(deps) {
       return { exists: true, docName: d.docName || "", docMime: d.docMime || "", sizeKb: Math.round(String(d.doc).length * 0.75 / 1024) };
     });
 
+  /* ─────────────── יומן ותזכורות ───────────────
+     כמו מסך היומן באפליקציה (submitCalEvent): מסמך ב-calendar_events עם
+     title, date (YYYY-MM-DD), startTime (HH:MM), notes, repeat ותזכורות.
+     reminderTo הוא רשימת שמות עובדים. את התזכורת עצמה שולחת הפונקציה
+     checkReminders בשרת (טלגרם, לפי telegramId של השם ב-config/driver_contacts),
+     והסנכרון ליומן גוגל רץ מעצמו על כל שינוי במסמך — בדיוק כמו אירוע מהאפליקציה.
+     באפליקציה אין ארכיון ליומן (יש מחיקה); כאן במקום מחיקה האירוע מועתק
+     ל-calendar_events_archive ויורד מהיומן. */
+  const CAL_REPEAT = ["none", "daily", "weekly", "monthly"];
+  const CAL_REMINDER_MIN = [0, 5, 10, 15, 30, 60, 120, 1440];
+  const CAL_REMINDER_TXT = "0 = בעת האירוע, 5, 10, 15, 30 דקות, 60 = שעה, 120 = שעתיים, 1440 = יום לפני";
+  const ilToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const ymdOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(`${s}T00:00:00Z`));
+  const ymdAdd = (s, n) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  // _normalizeTime שבאפליקציה: "845" → "08:45", "8" → "08:00"
+  function normTime(raw) {
+    if (raw == null || raw === "") return "";
+    const s = String(raw).trim();
+    const colon = s.match(/^(\d{1,2})[:.](\d{1,2})$/);
+    let h, m;
+    if (colon) { h = +colon[1]; m = +colon[2]; } else {
+      const d = s.replace(/\D/g, "");
+      if (!d) return "";
+      if (d.length <= 2) { h = +d; m = 0; } else if (d.length === 3) { h = +d.slice(0, 1); m = +d.slice(1); }
+      else if (d.length === 4) { h = +d.slice(0, 2); m = +d.slice(2); } else return "";
+    }
+    if (h > 23 || m > 59) return "";
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  // _calOccursOn שבאפליקציה
+  function calOccursOn(e, ds) {
+    if (!e.date || ds < e.date) return false;
+    const rep = e.repeat || "none";
+    if (rep === "none" || ds === e.date) return ds === e.date;
+    const a = new Date(`${e.date}T00:00:00Z`), b = new Date(`${ds}T00:00:00Z`);
+    if (rep === "daily") return true;
+    if (rep === "weekly") return a.getUTCDay() === b.getUTCDay();
+    if (rep === "monthly") return a.getUTCDate() === b.getUTCDate();
+    return false;
+  }
+  // עובדים פעילים: רק שם, uid ותפקיד — בלי טלפון או סיסמה
+  async function activeUsers() {
+    const { contacts } = await notifyCfg();
+    return (await db.collection("users").get()).docs
+      .map((d) => ({ uid: d.id, ...d.data() }))
+      .filter((u) => u.name && !u.disabled && u.role !== "mcp")
+      .map((u) => ({ uid: u.uid, name: u.name, role: u.role || "", telegram: !!contacts[u.name]?.telegramId }));
+  }
+  // מקבלי תזכורת לפי שם או uid → שמות, כמו reminderTo באפליקציה
+  async function resolveRecipients(list) {
+    if (list == null) return null;
+    if (!Array.isArray(list)) fail("reminderTo צריך להיות רשימה");
+    const users = await activeUsers();
+    const out = [];
+    for (const raw of list) {
+      const v = String(raw || "").trim();
+      if (!v) continue;
+      const u = users.find((x) => x.uid === v || x.name === v);
+      if (!u) fail(`העובד "${v}" לא נמצא. אפשרויות: ${users.map((x) => x.name).join(", ")}`);
+      if (!out.includes(u.name)) out.push(u.name);
+    }
+    return out;
+  }
+  function reminderMin(v, label) {
+    if (v === undefined) return undefined;
+    if (v === null || v === "") return null;
+    const n = Number(v);
+    if (!CAL_REMINDER_MIN.includes(n)) fail(`${label} לא תקינה. אפשרויות (דקות לפני): ${CAL_REMINDER_TXT}`);
+    return n;
+  }
+  // "שעת תזכורת" → דקות לפני האירוע, רק אם זו אחת האפשרויות שבאפליקציה
+  function minutesFromTime(at, date, startTime, label) {
+    if (at === undefined || at === null || at === "") return undefined;
+    if (!startTime) fail(`כדי לקבוע ${label} לפי שעה צריך שעת אירוע`);
+    const s = String(at).trim();
+    const m = s.match(/^(?:(\d{4}-\d{2}-\d{2})[ T])?(.+)$/);
+    const t = normTime(m[2]);
+    if (!t) fail(`${label}: שעה לא תקינה`);
+    const when = Date.parse(`${m[1] || date}T${t}:00Z`), ev = Date.parse(`${date}T${startTime}:00Z`);
+    const diff = Math.round((ev - when) / 60000);
+    if (!CAL_REMINDER_MIN.includes(diff)) fail(`${label}: באפליקציה אפשר לקבוע תזכורת רק באחת האפשרויות (דקות לפני האירוע): ${CAL_REMINDER_TXT}. השעה שביקשת היא ${diff} דקות לפני.`);
+    return diff;
+  }
+  function withPlate(title, plate) {
+    const p = digits(plate);
+    return p && !digits(title).includes(p) ? `${title} · ${p}` : title;
+  }
+  function calOut(e, extra) {
+    return {
+      id: e.id, title: e.title || "", date: e.date || "", startTime: e.startTime || "", notes: e.notes || "",
+      repeat: e.repeat || "none", plate: e.plate || "",
+      reminderMinutes: e.reminderMinutes ?? null, reminderMinutes2: e.reminderMinutes2 ?? null, reminderTo: Array.isArray(e.reminderTo) ? e.reminderTo : [],
+      fromGoogle: e.syncedFrom === "google", ...(extra || {}),
+    };
+  }
+  // אותן בדיקות כמו submitCalEvent, ואז אותו מבנה מסמך
+  function calFields(f) {
+    if (!f.title) fail("נא להזין כותרת");
+    if (!ymdOk(f.date)) fail("נא לבחור תאריך בפורמט YYYY-MM-DD");
+    if (f.reminderMinutes === null) f.reminderMinutes2 = null;
+    if (f.reminderMinutes2 !== null && f.reminderMinutes2 === f.reminderMinutes) fail("התזכורת השנייה זהה לראשונה");
+    if (f.reminderMinutes !== null && !f.reminderTo.length) fail("נא לבחור למי לשלוח את התזכורת");
+    return {
+      title: f.title, date: f.date, startTime: f.startTime, endTime: "", notes: f.notes, repeat: f.repeat,
+      reminderMinutes: f.reminderMinutes, reminderMinutes2: f.reminderMinutes2, reminderTo: f.reminderTo, reminderSent: false,
+    };
+  }
+  async function noTelegram(names) {
+    const { contacts } = await notifyCfg();
+    return names.filter((n) => !contacts[n]?.telegramId);
+  }
+
+  tool("users_list", "רשימת עובדים",
+    "מחזיר את העובדים הפעילים (שם, uid ותפקיד) לבחירת מקבלי תזכורת ביומן. telegram=true אומר שלעובד יש חיבור טלגרם, ורק כך התזכורת מגיעה אליו בפועל.",
+    S({}),
+    async () => { const users = await activeUsers(); return { count: users.length, users }; });
+
+  tool("calendar_events_list", "אירועים ביומן",
+    "מציג את אירועי היומן בטווח תאריכים (YYYY-MM-DD, שעון ישראל). אירוע חוזר (יומי / שבועי / חודשי) מופיע בכל יום שבו הוא חל, כמו ביומן באפליקציה. ברירת מחדל: היום ושבעה ימים קדימה. טווח מקסימלי 93 יום.",
+    S({ from: str("מתאריך YYYY-MM-DD"), to: str("עד תאריך YYYY-MM-DD (כולל)"), text: str("חיפוש חופשי"), plate: PLATE }),
+    async (a) => {
+      const from = a.from || ilToday();
+      const to = a.to || ymdAdd(from, 7);
+      if (!ymdOk(from) || !ymdOk(to)) fail("תאריך לא תקין, צריך YYYY-MM-DD");
+      if (to < from) fail("תאריך הסיום לפני תאריך ההתחלה");
+      if (to > ymdAdd(from, 92)) fail("טווח ארוך מדי (עד 93 יום)");
+      const evs = (await all("calendar_events")).filter((e) => hasText(e, a.text) && plateIn(e, a.plate));
+      const rows = [];
+      for (let ds = from; ds <= to; ds = ymdAdd(ds, 1)) {
+        for (const e of evs) if (calOccursOn(e, ds)) rows.push(calOut(e, { occursOn: ds }));
+      }
+      rows.sort((x, y) => (x.occursOn + (x.startTime || "99")).localeCompare(y.occursOn + (y.startTime || "99")));
+      return { from, to, count: rows.length, events: rows.slice(0, 300) };
+    });
+
+  const CAL_SCHEMA = {
+    title: str("כותרת"), date: str("תאריך YYYY-MM-DD (שעון ישראל)"), startTime: str("שעה HH:MM (שעון ישראל, לא חובה)"),
+    notes: str("תיאור"), plate: PLATE, repeat: str("none (ברירת מחדל), daily, weekly או monthly"),
+    reminderTo: { type: "array", items: { type: "string" }, description: "מי מקבל את התזכורת: שמות או uid מתוך users_list" },
+    reminderMinutes: num(`תזכורת ראשונה, דקות לפני האירוע: ${CAL_REMINDER_TXT}. null לביטול`),
+    reminderTime: str("במקום reminderMinutes: שעת התזכורת HH:MM (או YYYY-MM-DD HH:MM) — חייבת להתאים לאחת האפשרויות"),
+    reminderMinutes2: num("תזכורת שנייה (לא חובה), אותן אפשרויות. null לביטול"),
+    reminderTime2: str("במקום reminderMinutes2: שעת התזכורת השנייה"),
+  };
+
+  tool("calendar_event_create", "יצירת אירוע ביומן",
+    `יוצר אירוע ביומן בדיוק כמו "משימה חדשה" ביומן של האפליקציה. אפשר לצרף מספר רישוי (נשמר באירוע ומתווסף לכותרת). תזכורת נשלחת בטלגרם לעובדים שב-reminderTo בזמן שנקבע, על ידי אותו מנגנון של האפליקציה, ונכנסת גם ליומן גוגל. ${"שעות לפי שעון ישראל."}`,
+    S(CAL_SCHEMA, ["title", "date"]),
+    async (a, ctx, w) => {
+      const startTime = normTime(a.startTime);
+      if (a.startTime && !startTime) fail("שעה לא תקינה");
+      const date = String(a.date || "").trim();
+      let r1 = reminderMin(a.reminderMinutes, "תזכורת ראשונה"); const t1 = minutesFromTime(a.reminderTime, date, startTime, "שעת תזכורת");
+      if (t1 !== undefined) r1 = t1;
+      let r2 = reminderMin(a.reminderMinutes2, "תזכורת שנייה"); const t2 = minutesFromTime(a.reminderTime2, date, startTime, "שעת תזכורת שנייה");
+      if (t2 !== undefined) r2 = t2;
+      const plate = digits(a.plate);
+      const data = calFields({
+        title: withPlate(String(a.title || "").trim(), plate), date, startTime, notes: String(a.notes || "").trim(),
+        repeat: choose(a.repeat || "none", CAL_REPEAT, "חזרה"),
+        reminderMinutes: r1 ?? null, reminderMinutes2: r2 ?? null, reminderTo: (await resolveRecipients(a.reminderTo)) || [],
+      });
+      if (plate) data.plate = plate;
+      const ref = await w.add("calendar_events", { ...data, createdAt: ts() });
+      const missing = data.reminderMinutes !== null ? await noTelegram(data.reminderTo) : [];
+      return { ok: true, id: ref.id, event: calOut({ id: ref.id, ...data }), ...(missing.length ? { warning: `אין חיבור טלגרם ל: ${missing.join(", ")} — התזכורת לא תגיע אליהם` } : {}) };
+    }, { write: true, notifies: true });
+
+  tool("calendar_event_update", "עריכת אירוע ביומן",
+    "משנה אירוע קיים, כמו \"עריכת משימה\" ביומן: שעה, תאריך, כותרת, תיאור, חזרה, תזכורות או מקבלי התזכורת. שדה שלא נשלח נשאר כמו שהוא. כמו באפליקציה, כל עריכה פותחת מחדש את שליחת התזכורת.",
+    S({ id: str("מזהה האירוע"), ...CAL_SCHEMA }, ["id"]),
+    async (a, ctx, w) => {
+      const s = await getOne("calendar_events", a.id);
+      const e = s.data();
+      const date = a.date !== undefined ? String(a.date).trim() : (e.date || "");
+      let startTime = e.startTime || "";
+      if (a.startTime !== undefined) { startTime = normTime(a.startTime); if (a.startTime && !startTime) fail("שעה לא תקינה"); }
+      let r1 = reminderMin(a.reminderMinutes, "תזכורת ראשונה"); const t1 = minutesFromTime(a.reminderTime, date, startTime, "שעת תזכורת");
+      if (t1 !== undefined) r1 = t1;
+      let r2 = reminderMin(a.reminderMinutes2, "תזכורת שנייה"); const t2 = minutesFromTime(a.reminderTime2, date, startTime, "שעת תזכורת שנייה");
+      if (t2 !== undefined) r2 = t2;
+      const plate = a.plate !== undefined ? digits(a.plate) : (e.plate || "");
+      const to = await resolveRecipients(a.reminderTo);
+      const data = calFields({
+        title: withPlate(a.title !== undefined ? String(a.title).trim() : (e.title || ""), a.plate !== undefined ? plate : ""),
+        date, startTime, notes: a.notes !== undefined ? String(a.notes).trim() : (e.notes || ""),
+        repeat: choose(a.repeat !== undefined ? a.repeat : (e.repeat || "none"), CAL_REPEAT, "חזרה"),
+        reminderMinutes: r1 !== undefined ? r1 : (e.reminderMinutes ?? null),
+        reminderMinutes2: r2 !== undefined ? r2 : (e.reminderMinutes2 ?? null),
+        reminderTo: to || (Array.isArray(e.reminderTo) ? e.reminderTo : []),
+      });
+      if (a.plate !== undefined) data.plate = plate;
+      await w.update("calendar_events", a.id, data);
+      const missing = data.reminderMinutes !== null ? await noTelegram(data.reminderTo) : [];
+      return { ok: true, id: a.id, event: calOut({ ...e, id: a.id, ...data }), ...(missing.length ? { warning: `אין חיבור טלגרם ל: ${missing.join(", ")} — התזכורת לא תגיע אליהם` } : {}) };
+    }, { write: true, notifies: true });
+
+  tool("calendar_event_archive", "העברת אירוע לארכיון",
+    "מוריד אירוע מהיומן ומעביר אותו לארכיון היומן (calendar_events_archive). אין מחיקה: העותק המלא נשמר בארכיון וביומן mcp_log. כמו הסרה באפליקציה, האירוע יורד גם מיומן גוגל ותזכורות שלו לא יישלחו.",
+    S({ id: str("מזהה האירוע") }, ["id"]),
+    async (a, ctx, w) => {
+      const s = await getOne("calendar_events", a.id);
+      await w.set("calendar_events_archive", a.id, { ...s.data(), archivedAt: ts(), archivedBy: ctx.name });
+      await w.removeAfterArchive("calendar_events", a.id);
+      return { ok: true, id: a.id, archived: true };
+    }, { write: true });
+
   /* ─────────────── מגרש (קריאה בלבד) ─────────────── */
   tool("yard_find", "איפה הרכב במגרש", "מחפש מספר רישוי (או טקסט) בטבלת המגרש הנוכחית, ומחזיר באיזה תא הוא רשום. קריאה בלבד.",
     S({ query: str("מספר רישוי או טקסט") }, ["query"]),
@@ -1272,7 +1480,7 @@ document.querySelector("form").addEventListener("submit", function (ev) {
 
   /* ═══════════════════════ MCP (JSON-RPC) ═══════════════════════ */
   const INSTRUCTIONS = [
-    "שרת התפעול של ענק הרכבים: משימות, ארון מצברים ובדיקות טעינה, רכבים לאיסוף, נסיעות מבחן ובורות.",
+    "שרת התפעול של ענק הרכבים: משימות, ארון מצברים ובדיקות טעינה, רכבים לאיסוף, נסיעות מבחן, בורות, ויומן עם תזכורות לעובדים.",
     "מספר הרישוי (לוחית) הוא המזהה שמקשר בין כל המודולים — כשמדובר ברכב, התחל ב-search_by_plate.",
     "כל פעולת כתיבה מתבצעת בדיוק כמו באפליקציה, כולל התראות לנהגים, ונרשמת ביומן. אין מחיקה — רק העברה לארכיון.",
     "לפני פעולה ששולחת התראה לנהגים או משנה הרבה רשומות, ודא עם המשתמש.",
