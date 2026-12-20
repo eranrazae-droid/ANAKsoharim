@@ -2,7 +2,10 @@
    וספירות — אף פעם לא נתוני רכבים או לקוחות.
    MODE=read  — יצירת המשתמש הייעודי (אם חסר) וקריאה בלבד.
    MODE=write — בנוסף: משימת ניסיון אחת (עמודה כללית, בלי התראות) שנפתחת,
-                נערכת, מסומנת ומועברת לארכיון, ובדיקה שהכול נרשם ב-mcp_log. */
+                נערכת, מסומנת ומועברת לארכיון, ובדיקה שהכול נרשם ב-mcp_log.
+   MODE=calendar — אירוע ניסיון ביומן עם תזכורת למנהל בלבד, בעוד שתי דקות.
+                מחכים שמנגנון התזכורות של האפליקציה (checkReminders) ישלח אותה,
+                בודקים שהמסמך זהה במבנה לאירוע מהאפליקציה, ומעבירים לארכיון. */
 const crypto = require("crypto");
 const path = require("path");
 const fnm = require("module").createRequire(path.join(__dirname, "../../functions/package.json"));
@@ -111,7 +114,7 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
     ["pits_list", { limit: 1 }, "count"], ["test_drives_list", { limit: 1 }, "count"], ["battery_stock_list", {}, "units"],
     ["battery_installs_list", { limit: 1 }, "count"], ["battery_to_order", {}, "units"], ["battery_orders_list", { limit: 1 }, "count"],
     ["battery_checks_list", {}, "count"], ["charging_tasks_list", {}, "count"], ["pickup_list", { limit: 1 }, "count"],
-    ["pickup_archive_list", { limit: 1 }, "count"], ["yard_find", { query: "00000000" }, null], ["search_by_plate", { plate: "00000000" }, null]];
+    ["pickup_archive_list", { limit: 1 }, "count"], ["users_list", {}, "count"], ["calendar_events_list", {}, "count"], ["yard_find", { query: "00000000" }, null], ["search_by_plate", { plate: "00000000" }, null]];
   for (const [name, args, key] of reads) {
     const r = (await call("tools/call", { name, arguments: args })).result || {};
     check(!r.isError, `${name}${key ? ` → ${key}=${r.structuredContent?.[key]}` : ""}${r.isError ? " — " + String(r.content?.[0]?.text || "").slice(0, 80) : ""}`);
@@ -139,6 +142,49 @@ const check = (c, m) => { console.log(`${c ? "✅" : "❌"} ${m}`); if (!c) fail
     const mv = logs.find((l) => l.tool === "task_archive");
     check(mv && mv.changes.some((c) => c.op === "moved-out" && c.before && c.before.title === title), "mcp_log keeps the before-snapshot");
     check(logs.every((l) => (l.notifications || []).length === 0), "no notifications were sent");
+  }
+
+  if (MODE === "calendar") {
+    const t0 = Date.now();
+    const il = (d) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((p) => [p.type, p.value]));
+    const w = il(new Date(Date.now() + 3 * 60000));
+    const date = `${w.year}-${w.month}-${w.day}`, time = `${w.hour}:${w.minute}`;
+    const users = (await call("tools/call", { name: "users_list", arguments: {} })).result?.structuredContent?.users || [];
+    const mgr = users.find((x) => x.role === "manager");
+    check(!!mgr && mgr.telegram, "users_list has the manager, with Telegram");
+    const title = "🧪 בדיקת תזכורת מ-Claude — אפשר להתעלם";
+    let r = (await call("tools/call", { name: "calendar_event_create", arguments: { title, date, startTime: time, notes: "נוצר בבדיקה אוטומטית של שרת ה-MCP", reminderTo: [mgr.uid], reminderMinutes: 0 } })).result;
+    const eid = r?.structuredContent?.id;
+    check(!!eid && !r.isError, "calendar_event_create (reminder to the manager only, at event time)");
+    const e1 = (await db.collection("calendar_events").doc(eid).get()).data() || {};
+    // אירוע שנוצר באפליקציה (לא מגוגל ולא אוטומטי) — משווים רק שמות שדות
+    const appEv = (await db.collection("calendar_events").get()).docs.map((d) => d.data()).find((d) => !d.syncedFrom && !d.autoBarca && d.createdAt && Array.isArray(d.reminderTo) && d.title !== title);
+    const appKeys = ["title", "date", "startTime", "endTime", "notes", "repeat", "reminderMinutes", "reminderMinutes2", "reminderTo", "reminderSent", "createdAt"];
+    check(appKeys.every((k) => k in e1) && e1.reminderSent === false && e1.endTime === "" && Array.isArray(e1.reminderTo) && e1.reminderTo[0] === mgr.name, "event document has the app's fields");
+    if (appEv) {
+      const extra = Object.keys(e1).filter((k) => !(k in appEv) && !["gcalId", "plate"].includes(k));
+      check(extra.length === 0 && appKeys.every((k) => typeof e1[k] === typeof appEv[k] || e1[k] === null || appEv[k] === null), `same shape as an app-created event (extra: ${extra.join(",") || "none"})`);
+    } else console.log("(no app-created event with reminders to compare)");
+    r = (await call("tools/call", { name: "calendar_events_list", arguments: { from: date, to: date } })).result;
+    check((r?.structuredContent?.events || []).some((x) => x.id === eid), "calendar_events_list shows it");
+    r = (await call("tools/call", { name: "calendar_event_update", arguments: { id: eid, notes: "נוצר ועודכן בבדיקה אוטומטית של שרת ה-MCP" } })).result;
+    check(!r.isError, "calendar_event_update");
+    // מחכים למנגנון התזכורות (רץ כל 5 דקות)
+    let sent = null;
+    for (let i = 0; i < 26 && !sent; i++) {
+      await new Promise((ok) => setTimeout(ok, 30000));
+      const d = (await db.collection("calendar_events").doc(eid).get()).data() || {};
+      if (d.lastRemindedOccurrence === date) sent = d;
+    }
+    check(!!sent && sent.reminderSent === true, `checkReminders sent the reminder (${sent ? Math.round((Date.now() - t0) / 60000) + " min" : "not within 13 min"})`);
+    const g = (await db.collection("calendar_events").doc(eid).get()).data() || {};
+    console.log("google calendar sync: " + (g.gcalId ? "yes" : "no gcalId"));
+    r = (await call("tools/call", { name: "calendar_event_archive", arguments: { id: eid } })).result;
+    check(!r.isError && !(await db.collection("calendar_events").doc(eid).get()).exists, "calendar_event_archive took it off the calendar");
+    const ar = (await db.collection("calendar_events_archive").doc(eid).get()).data();
+    check(ar && ar.archivedBy === "Claude" && ar.title === title, "copy kept in calendar_events_archive");
+    const logs = (await db.collection("mcp_log").where("uid", "==", u.uid).get()).docs.map((d) => d.data()).filter((l) => l.at && l.at.toMillis() >= t0 - 5000);
+    check(logs.length === 3 && logs.every((l) => l.ok && l.changes.length), `mcp_log entries: ${logs.map((l) => l.tool).sort().join(",")}`);
   }
 
   // 5. משתמש שאינו מורשה לא נכנס
