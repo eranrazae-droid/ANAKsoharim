@@ -1,0 +1,20 @@
+# תיקוני נתונים חד־פעמיים שהמנהל אישר. מדפיס רק כמויות.
+name: Ops data fix
+on:
+  push:
+    branches: [claude/charming-archimedes-nlfl58]
+    paths: ['.github/ops-fix/**', '.github/workflows/ops-fix.yml']
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix functions install --no-audit --no-fund
+      - run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
+      - env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: node .github/ops-fix/fix.js
