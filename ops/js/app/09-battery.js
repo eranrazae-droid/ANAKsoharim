@@ -2138,6 +2138,13 @@ async function _bsArrVerify(ent) {
     if (r.error || !r.items?.length) return done('skip', ['לא הצלחנו לקרוא את החשבונית לבדיקה']);
     const pend = _bsPending.find(p => p.id === arr.id);
     const msgs = _bsArrCompare(r, arr, pend);
+    // מצברים שבחשבונית ולא בהזמנה — נשמרים כדי להציע להכניס גם אותם לארון
+    ent.invoiceNo = r.invoice || '';
+    ent.extra = (arr.sku == null && pend && arr.take.length === (pend.lines || []).length)
+      ? r.items.filter(it => !/אריזה|אריזות/.test(it.desc || '') && !/אריזה/.test(it.sku || '') && !arr.take.some(l => String(l.sku) === String(it.sku)))
+          .map(it => ({ sku: it.sku, model: _bsCatFind(it.sku)?.model || _bsCleanModel(it), price: Number(it.unit) || null, qty: Number(it.qty) || 0 }))
+          .filter(l => l.qty > 0)
+      : [];
     done(msgs.length ? 'diff' : 'ok', msgs.length ? msgs : ['החשבונית תואמת להזמנה']);
   } catch (e) { console.error('arrival verify', e); done('skip', ['לא הצלחנו לקרוא את החשבונית לבדיקה']); }
 }
@@ -2157,7 +2164,7 @@ function _bsArrCompare(r, arr, pend) {
   }
   // פריט שלא בהזמנה נבדק רק כשכל ההזמנה מגיעה בבת אחת
   if (arr.sku == null && pend && arr.take.length === (pend.lines || []).length)
-    for (const it of items) if (!arr.take.some(l => String(l.sku) === String(it.sku))) msgs.push(`בחשבונית יש ${it.desc || it.sku} שלא בהזמנה`);
+    for (const it of items) if (!arr.take.some(l => String(l.sku) === String(it.sku))) msgs.push(`בחשבונית יש ${it.qty} × ${_bsCatFind(it.sku)?.model || _bsCleanModel(it) || it.sku} (${it.sku}) שלא בהזמנה`);
   return msgs;
 }
 
@@ -2187,6 +2194,12 @@ async function bsArrGo(skip) {
   if (!_requireNet('העברה לארון')) return;
   const bad = a.files.filter(f => f.check && f.check.status === 'diff');
   if (bad.length && !confirm('החשבונית לא תואמת להזמנה:\n\n' + bad.flatMap(f => f.check.msgs).join('\n') + '\n\nלהכניס לארון בכל זאת?')) return;
+  // מצברים שהגיעו בחשבונית בלי שהיו בהזמנה — שואלים אם להכניס גם אותם, כדי שלא ייעלמו מהארון
+  const extraMap = new Map();
+  for (const f of a.files) for (const l of (f.extra || [])) if (!extraMap.has(String(l.sku))) extraMap.set(String(l.sku), { ln: l, inv: f.invoiceNo || '' });
+  const extras = [...extraMap.values()];
+  const addExtras = extras.length > 0 && confirm('בחשבונית יש גם מצברים שלא היו בהזמנה:\n\n' +
+    extras.map(e => `${e.ln.qty} × ${e.ln.model || e.ln.sku} (${e.ln.sku})`).join('\n') + '\n\nלהכניס גם אותם לארון?');
   _bsArriving = true;
   const goBtn = document.getElementById('bsa-go'), secBtn = document.getElementById('bsa-second');
   goBtn.disabled = secBtn.disabled = true;
@@ -2203,6 +2216,9 @@ async function bsArrGo(skip) {
     const take = a.take;
     const units = a.units;
     for (const ln of take) await _bsStockAdd(ln, pend.invoice || '', pend.note || '');
+    const extraLines = addExtras ? extras.map(e => e.ln) : [];
+    for (const e of (addExtras ? extras : [])) await _bsStockAdd(e.ln, e.inv || pend.invoice || '', pend.note || '');
+    const extraUnits = extraLines.reduce((t, l) => t + (l.qty || 0), 0);
     const left = all.filter(l => !take.includes(l));
     if (left.length) {
       await _updateDoc(_docRef('battery_pending', a.id), {
@@ -2211,8 +2227,8 @@ async function bsArrGo(skip) {
       });
       showToast(`✅ ${units} נכנסו לארון · נשארו ${left.length} סוגים בדרך`);
     } else {
-      await _bsPendingClose({ ...pend, arrivalFiles, ...(skip && !arrivalFiles.length ? { arrivalNoInvoice: true } : {}) }, all, pend.units || units);
-      showToast(`✅ ההזמנה נכנסה לארון · ${units} יחידות`);
+      await _bsPendingClose({ ...pend, arrivalFiles, ...(skip && !arrivalFiles.length ? { arrivalNoInvoice: true } : {}) }, [...all, ...extraLines], (pend.units || units) + extraUnits);
+      showToast(`✅ ההזמנה נכנסה לארון · ${units + extraUnits} יחידות${extraUnits ? ` (מתוכן ${extraUnits} שלא היו בהזמנה)` : ''}`);
     }
     closeModal('modal-bs-arrive');
     _bsArr = null;
