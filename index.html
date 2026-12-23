@@ -213,6 +213,19 @@
     .card .relative{padding:14px 14px 0 14px}
     .card img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#f8f8f8;display:block;border-radius:18px}
     .card-body{padding:22px;display:flex;flex-direction:column;flex:1}
+    /* תצוגת שורות */
+    .cards.list-view{grid-template-columns:1fr;gap:14px}
+    .cards.list-view .card{flex-direction:row;align-items:stretch}
+    .cards.list-view .card .relative{width:240px;flex-shrink:0;padding:14px}
+    .cards.list-view .card img{aspect-ratio:4/3}
+    .cards.list-view .card-body{padding:18px 22px;flex:1}
+    .cards.list-view .card-body h3,.cards.list-view .card-body > div:first-child{margin-top:0}
+    @media(max-width:640px){
+      .cards.list-view .card .relative{width:130px;padding:10px}
+      .cards.list-view .card-body{padding:12px}
+    }
+    .viewtoggle-btn{border:1px solid var(--line);background:#fff;color:#64748b;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:800;cursor:pointer}
+    .viewtoggle-btn.active{background:#0d0d0d;color:#fff;border-color:#0d0d0d}
     .badge-dark{position:absolute;top:16px;right:16px;background:#000;color:#facc15;padding:9px 12px;border-radius:999px;font-weight:800;font-size:14px}
     .relative{position:relative}
     .small{font-size:16px}
@@ -913,6 +926,10 @@ display:none !important;
               </select>
             </div>
             <input type="text" id="searchInput" placeholder="🔍 חיפוש חופשי - שם רכב, יצרן, דגם..." oninput="filterCatalog()" style="width:100%;margin-top:10px;padding:13px 16px;font-size:15px" />
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px">
+            <button type="button" id="viewGridBtn" class="viewtoggle-btn active" onclick="setCatView('grid')">▦ כרטיסים</button>
+            <button type="button" id="viewListBtn" class="viewtoggle-btn" onclick="setCatView('list')">☰ שורות</button>
           </div>
           <div class="cards" id="catalogCars"></div>
         </div>
@@ -2200,7 +2217,7 @@ display:none !important;
       const home=document.getElementById('homeCars');
       home.innerHTML = shuffleArr(enriched).slice(0,12).map(c=>'<div style="min-width:min(330px,88vw);max-width:340px;scroll-snap-align:center;flex:0 0 auto">'+cardHtml(c)+'</div>').join('');
       startHomeCarousel();
-      document.getElementById('catalogCars').innerHTML = enriched.map(cardHtml).join('');
+      document.getElementById('catalogCars').innerHTML = enriched.map(cardHtml).join(''); if(typeof setCatView==='function') setCatView(window._catView||'grid');
       if(typeof populateBrands==='function') populateBrands();
       if(typeof populateModels==='function') populateModels();
       if(typeof populateHeroPick==='function') populateHeroPick();
@@ -2592,6 +2609,15 @@ display:none !important;
         if(typeof filterCatalog==='function') filterCatalog();
       },80);
     }
+    function setCatView(mode){
+      window._catView = (mode==='list') ? 'list' : 'grid';
+      try{ localStorage.setItem('catView', window._catView); }catch(e){}
+      var el=document.getElementById('catalogCars'); if(el) el.classList.toggle('list-view', window._catView==='list');
+      var g=document.getElementById('viewGridBtn'), l=document.getElementById('viewListBtn');
+      if(g) g.classList.toggle('active', window._catView!=='list');
+      if(l) l.classList.toggle('active', window._catView==='list');
+    }
+    try{ var _sv=localStorage.getItem('catView'); if(_sv) window._catView=_sv; }catch(e){}
     function onBrandChange(){ populateModels(); filterCatalog(); }
     function filterCatalog(){
       const search = (document.getElementById('searchInput')||{}).value||'';
@@ -2638,7 +2664,7 @@ display:none !important;
         else if(sort==='monthly-asc') list.sort((a,b)=>balloon50(a.autodealerPriceNumber)-balloon50(b.autodealerPriceNumber));
         else if(sort==='price-asc') list.sort((a,b)=>a.autodealerPriceNumber-b.autodealerPriceNumber);
         else if(anyFilter) list.sort(byName); // בסינון/קטגוריה - ברירת מחדל לפי שם א׳-ב׳
-        el.innerHTML = list.map(cardHtml).join('');
+        el.innerHTML = list.map(cardHtml).join(''); if(typeof setCatView==='function') setCatView(window._catView||'grid');
       }
       updateCompareTray();
     }
