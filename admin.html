@@ -792,6 +792,15 @@
         <label>סטטוס מלאי</label>
         <select id="e-status"><option>זמין מיידי</option><option>אזל במלאי</option></select>
       </div>
+      <div class="form-group" style="grid-column:span 3">
+        <label>🎨 צבעים זמינים (סמן לפי מה שמוצג באתר היבואן לרכב הזה)</label>
+        <input id="e-colors" type="hidden" value=""/>
+        <div id="e-colorChips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input id="e-colorCustom" type="text" placeholder="צבע מותאם (למשל: כחול ים)" style="flex:1;max-width:220px" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomColor();}"/>
+          <button type="button" onclick="addCustomColor()" style="background:#0d0d0d;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:800;cursor:pointer">➕ הוסף צבע</button>
+        </div>
+      </div>
       <div class="form-group" style="grid-column:span 2">
         <label>תמונה לקטלוג Meta / פיד - לא מוצגת באתר</label>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -4538,9 +4547,30 @@
 
   let editingId = null;
 
+  // ===== צבעים זמינים =====
+  var _COLOR_OPTS=[['לבן','#ffffff'],['שחור','#111111'],['אפור','#6b7280'],['כסף','#cbd5e1'],['כחול','#2563eb'],['אדום','#dc2626'],['ירוק','#16a34a'],['בז׳','#d6c7a1'],['חום','#78350f'],['כתום','#ea580c'],['צהוב','#eab308'],['זהב','#D4A017'],['תכלת','#38bdf8']];
+  function _getColors(){ var v=(document.getElementById('e-colors').value||'').trim(); return v?v.split(',').map(function(s){return s.trim();}).filter(Boolean):[]; }
+  function _setColors(arr){ document.getElementById('e-colors').value=arr.join(', '); renderColorChips(); }
+  function toggleColor(name){ var cur=_getColors(); var i=cur.indexOf(name); if(i>=0)cur.splice(i,1); else cur.push(name); _setColors(cur); }
+  function addCustomColor(){ var inp=document.getElementById('e-colorCustom'); var v=(inp.value||'').trim(); if(!v)return; var cur=_getColors(); if(cur.indexOf(v)<0)cur.push(v); inp.value=''; _setColors(cur); }
+  function renderColorChips(){
+    var el=document.getElementById('e-colorChips'); if(!el)return;
+    var sel=_getColors();
+    var known={}; _COLOR_OPTS.forEach(function(o){known[o[0]]=o[1];});
+    var html=_COLOR_OPTS.map(function(o){
+      var on=sel.indexOf(o[0])>=0;
+      return '<button type="button" onclick="toggleColor(\''+o[0]+'\')" style="display:inline-flex;align-items:center;gap:6px;border:2px solid '+(on?'#16a34a':'#e2e8f0')+';background:'+(on?'#f0fdf4':'#fff')+';border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer"><span style="width:16px;height:16px;border-radius:50%;background:'+o[1]+';border:1px solid #cbd5e1;flex-shrink:0"></span>'+o[0]+(on?' ✓':'')+'</button>';
+    }).join('');
+    // צבעים מותאמים שלא ברשימה
+    sel.filter(function(c){return !known[c];}).forEach(function(c){
+      html+='<button type="button" onclick="toggleColor(\''+c.replace(/\x27/g,"")+'\')" style="display:inline-flex;align-items:center;gap:6px;border:2px solid #16a34a;background:#f0fdf4;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer">🎨 '+c+' ✕</button>';
+    });
+    el.innerHTML=html;
+  }
   function editCar(id){
     const c = cars.find(x=>x.id===id);
     if(!c) return;
+    document.getElementById('e-colors').value = (c.colors||[]).join(', '); renderColorChips();
     editingId = id;
     document.getElementById('e-brand').value = c.brand;
     document.getElementById('e-model').value = c.modelFamily || c.model || '';
@@ -4963,6 +4993,7 @@
         model: _modelCombined||c.model,
         modelFamily: _famV||undefined,
         subModel: _subV||undefined,
+        colors: ((document.getElementById('e-colors').value||'').split(',').map(function(s){return s.trim();}).filter(Boolean)),
         year: document.getElementById('e-year').value||c.year,
         badge: document.getElementById('e-badge').value.trim()||c.badge,
         category: document.getElementById('e-cat').value,
