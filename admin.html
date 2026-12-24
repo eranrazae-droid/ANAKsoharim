@@ -2624,6 +2624,15 @@
     return n;
   }
 
+  // משפחת הדגם (בלי תת-דגם) - כמו באתר הלקוח
+  function _invFamily(c){
+    if(c && c.modelFamily) return String(c.modelFamily).trim();
+    var m=String((c&&c.model)||'').trim(); if(!m) return '';
+    var bw=[]; [c&&c.brand, c&&c._rawBrand].forEach(function(x){ String(x||'').toUpperCase().split(/[\s\-]+/).forEach(function(w){ if(w) bw.push(w); }); });
+    var mw=m.split(/\s+/);
+    while(mw.length>1 && bw.indexOf(mw[0].toUpperCase())>=0) mw.shift();
+    return mw[0]||m;
+  }
   function renderInventory(){
     const el=document.getElementById('inventoryList');if(!el)return;
     // מילוי רשימת יצרנים ב-Dropdown
@@ -2641,16 +2650,16 @@
     const msel=document.getElementById('invModelFilter');
     if(msel){
       const pool=filterBrand?cars.filter(c=>c.brand===filterBrand):cars;
-      const models=[...new Set(pool.map(c=>c.model).filter(Boolean))].sort((a,b)=>(a||'').localeCompare(b||'','he'));
+      const fams=[...new Set(pool.map(c=>_invFamily(c)).filter(Boolean))].sort((a,b)=>(a||'').localeCompare(b||'','he'));
       const mcur=msel.value;
-      msel.innerHTML='<option value="">כל הדגמים</option>'+models.map(m=>{
-        const n=pool.filter(c=>c.model===m).length;
-        return '<option value="'+m.replace(/"/g,'&quot;')+'"'+(m===mcur?' selected':'')+'>'+m+' ('+n+')</option>';
+      msel.innerHTML='<option value="">כל הדגמים</option>'+fams.map(f=>{
+        const n=pool.filter(c=>_invFamily(c)===f).length;
+        return '<option value="'+f.replace(/"/g,'&quot;')+'"'+(f===mcur?' selected':'')+'>'+f+' ('+n+')</option>';
       }).join('');
     }
     const filterModel=msel?msel.value:'';
     let list=filterBrand?cars.filter(c=>c.brand===filterBrand):cars.slice();
-    if(filterModel) list=list.filter(c=>c.model===filterModel);
+    if(filterModel) list=list.filter(c=>_invFamily(c)===filterModel);
     // כשבוחרים יצרן - ממיינים את הדגמים בסדר עולה (א׳-ב׳)
     if(filterBrand) list.sort((a,b)=>(a.model||'').localeCompare(b.model||'','he'));
     el.innerHTML=list.map(c=>{
