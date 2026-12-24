@@ -1551,6 +1551,8 @@ function _bsPendingHtml() {
         <span>🚚 ${p.invoice ? 'חשבונית ' + esc(p.invoice) : 'הזמנה'}</span>
         <span style="font-size:12px;font-weight:800">${esc(head)}</span>
       </div>
+      ${(() => { const days = Math.floor((Date.now() - new Date(p.at).getTime()) / 86400000);
+        return !(p.file || p.fileUrl) && days >= 3 ? `<div style="background:#fee2e2;color:#991b1b;font-weight:800;font-size:12.5px;padding:8px 12px">⏰ עברו ${days} ימים ועוד לא נקלטה חשבונית — בדוק במייל של שנפ</div>` : ''; })()}
       ${lines.map(l => `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px dashed #fcd34d">
         <div class="bs-qty" style="background:#f59e0b;flex:0 0 auto">${l.qty || 0}</div>
         <div style="flex:1;min-width:0">
@@ -1565,7 +1567,7 @@ function _bsPendingHtml() {
           style="flex:1;min-width:0;background:var(--dark);color:#fff;border:none;border-radius:10px;height:40px;font-family:Heebo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;white-space:nowrap">✅ כל ההזמנה הגיעה</button>
         ${(p.file || p.fileUrl) ? `<button onclick="bsPendingFile('${esc(p.id)}')" title="פתיחת החשבונית"
           style="flex:0 0 44px;background:var(--surface2);border:2px solid var(--border);border-radius:10px;height:40px;font-size:15px;cursor:pointer">📄</button>`
-          : `<button onclick="bsPendingAttach('${esc(p.id)}')" title="צרף חשבונית"
+          : `<button onclick="bsPendingArrive('${esc(p.id)}')" title="צרף חשבונית — המצברים שבה נכנסים לארון"
           style="flex:0 0 44px;background:#fffbeb;border:2px solid #fcd34d;border-radius:10px;height:40px;font-size:17px;cursor:pointer">📎</button>`}
         <button onclick="bsPendingCancel('${esc(p.id)}')" title="ביטול ההזמנה"
           style="flex:0 0 44px;background:#fee2e2;border:2px solid #fca5a5;border-radius:10px;height:40px;font-size:15px;cursor:pointer">🗑</button>
@@ -1970,6 +1972,15 @@ async function submitBsAdd() {
     lines.push({ sku, model, price: l.price === '' || l.price == null ? null : Number(l.price), qty });
   }
   if (!lines.length) return showToast('נא למלא לפחות סוג מצבר אחד');
+  // מצברים נכנסים רק לפי חשבונית: כל שורה חייבת להופיע בקובץ שנקרא, ובכמות שלא עולה עליו
+  const src = _bsImportFile?.lines || [];
+  if (!src.length) return showToast('⚠️ מצברים נכנסים רק דרך קובץ החשבונית של שנפ', 7000);
+  for (const l of lines) {
+    const inInv = src.filter(x => String(x.sku) === String(l.sku)).reduce((t, x) => t + (x.qty || 0), 0);
+    const want = lines.filter(x => String(x.sku) === String(l.sku)).reduce((t, x) => t + x.qty, 0);
+    if (!inInv) return showToast(`⚠️ המק״ט ${l.sku} לא מופיע בחשבונית`, 7000);
+    if (want > inInv) return showToast(`⚠️ ${l.sku}: בחשבונית ${inInv}, ולא יותר`, 7000);
+  }
   const dup = _bsInvoiceUsed(invoice);
   if (dup) {
     const when = dup.invoiceDate || (dup.at ? new Date(dup.at).toLocaleDateString('he-IL') : '');
@@ -2085,28 +2096,29 @@ function _bsArrRender() {
     `<div style="font-size:12px;color:var(--muted);margin-bottom:4px">נכנס לארון${pend?.invoice ? ' · חשבונית ' + esc(pend.invoice) : ''}</div>` +
     a.take.map(l => `<div style="font-weight:800;font-size:15px">${esc(l.model || l.sku)} · ${l.qty || 0} ${l.qty === 1 ? 'יחידה' : 'יחידות'}</div>`).join('');
   const total = a.existing.length + a.files.length;
-  const row = (name, sub, rmIdx, chk) => `<div style="display:flex;align-items:center;gap:10px;border:2px solid ${chk && chk.status === 'diff' ? '#e0a33a' : '#86c79d'};border-radius:12px;background:${chk && chk.status === 'diff' ? '#fff7e6' : '#effaf2'};padding:10px 12px;margin-bottom:6px;flex-wrap:wrap">
+  const row = (name, sub, rmIdx, chk) => `<div style="display:flex;align-items:center;gap:10px;border:2px solid ${chk && chk.status === 'bad' ? '#dc2626' : chk && chk.status === 'diff' ? '#e0a33a' : '#86c79d'};border-radius:12px;background:${chk && chk.status === 'bad' ? '#fee2e2' : chk && chk.status === 'diff' ? '#fff7e6' : '#effaf2'};padding:10px 12px;margin-bottom:6px;flex-wrap:wrap">
       <div style="font-size:22px">${/\.pdf$/i.test(name) ? '📄' : '🖼️'}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:800;color:#1f4d38;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}</div><div style="font-size:12px;color:#5b7a66">${esc(sub)}</div></div>
-      ${chk ? `<div style="flex:1 0 100%;font-size:12.5px;font-weight:800;color:${chk.status === 'ok' ? '#166534' : chk.status === 'diff' ? '#92400e' : '#64748b'}">${chk.status === 'ok' ? '✅ ' : chk.status === 'diff' ? '⚠️ ' : ''}${chk.msgs.map(esc).join('<br>')}</div>` : ''}
+      ${chk ? `<div style="flex:1 0 100%;font-size:12.5px;font-weight:800;color:${chk.status === 'ok' ? '#166534' : chk.status === 'diff' ? '#92400e' : chk.status === 'bad' ? '#991b1b' : '#64748b'}">${chk.status === 'ok' ? '✅ ' : chk.status === 'diff' ? '⚠️ ' : chk.status === 'bad' ? '⛔ ' : ''}${chk.msgs.map(esc).join('<br>')}</div>` : ''}
       ${rmIdx != null ? `<button type="button" onclick="bsArrRemove(${rmIdx})" style="background:none;border:none;color:#b43e3e;font:800 13px Heebo,sans-serif;cursor:pointer">הסר</button>` : ''}
     </div>`;
   const filesHtml = a.existing.map(f => row(f.name || 'חשבונית', 'צורפה קודם', null)).join('') +
     a.files.map((f, i) => row(f.name, Math.max(1, Math.round(f.size / 1024)) + 'KB · נבחרה', i, f.check)).join('');
-  const zone = total ? '' : `<div style="border:2px dashed #c4a463;border-radius:14px;background:#fffaf0;padding:18px;text-align:center">
-      <div style="font-size:28px">📎</div><div style="font-weight:800;color:#7b622c;margin-top:4px">צרף חשבונית</div>
-      <div style="font-size:12px;color:#8a7a52;margin-top:2px">תמונה או PDF</div>
+  const zone = a.files.some(f => f.parsed) ? '' : `<div style="border:2px dashed #c4a463;border-radius:14px;background:#fffaf0;padding:18px;text-align:center">
+      <div style="font-size:28px">📎</div><div style="font-weight:800;color:#7b622c;margin-top:4px">צרף את חשבונית ה-PDF של שנפ</div>
+      <div style="font-size:12px;color:#8a7a52;margin-top:2px">מצברים נכנסים לארון רק לפי החשבונית. היא מגיעה במייל</div>
       <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
-        <button type="button" onclick="bsArrPick(false)" style="background:#c4a463;color:#18221b;border:none;border-radius:10px;padding:9px 16px;font:800 13px Heebo,sans-serif;cursor:pointer">📁 בחירת קובץ</button>
-        <button type="button" onclick="bsArrPick(true)" style="background:#fff;border:1px solid #c4a463;color:#7b622c;border-radius:10px;padding:9px 16px;font:800 13px Heebo,sans-serif;cursor:pointer">📷 צילום</button>
+        <button type="button" onclick="bsArrPick(false)" style="background:#c4a463;color:#18221b;border:none;border-radius:10px;padding:9px 16px;font:800 13px Heebo,sans-serif;cursor:pointer">📁 בחירת קובץ PDF</button>
       </div></div>`;
   document.getElementById('bsa-files').innerHTML = filesHtml + zone;
   const primary = document.getElementById('bsa-go'), second = document.getElementById('bsa-second');
-  primary.disabled = !total;
-  primary.style.opacity = total ? '1' : '.5';
-  primary.textContent = total ? '✅ הכנס לארון עם החשבונית' : '✅ הכנס לארון';
-  second.textContent = total ? '➕ העלה חשבונית נוספת' : 'להמשיך בלי חשבונית';
-  second.onclick = () => total ? bsArrPick(false) : bsArrGo(true);
+  const ready = a.files.some(f => f.parsed);
+  primary.disabled = !ready;
+  primary.style.opacity = ready ? '1' : '.5';
+  primary.textContent = '✅ הכנס לארון לפי החשבונית';
+  second.style.display = a.files.length ? '' : 'none';
+  second.textContent = '➕ חשבונית נוספת';
+  second.onclick = () => bsArrPick(false);
 }
 
 function bsArrPick(camera) {
@@ -2132,21 +2144,25 @@ window.bsArrAdd = bsArrAdd;
 async function _bsArrVerify(ent) {
   const arr = _bsArr;
   const done = (status, msgs) => { ent.check = { status, msgs }; if (_bsArr === arr) _bsArrRender(); };
-  if (!/\.pdf$/i.test(ent.name) && ent.file.type !== 'application/pdf') return done('skip', ['תמונה — לא ניתן לבדוק אוטומטית מול ההזמנה']);
+  ent.parsed = null;
+  if (!/\.pdf$/i.test(ent.name) && ent.file.type !== 'application/pdf') return done('bad', ['צריך את קובץ ה-PDF של החשבונית מהמייל של שנפ — לא תמונה']);
   try {
     const r = _bsParseInvoice(await _bsPdfCells(await ent.file.arrayBuffer()));
-    if (r.error || !r.items?.length) return done('skip', ['לא הצלחנו לקרוא את החשבונית לבדיקה']);
+    if (r.error || !r.items?.length) return done('bad', ['לא הצלחנו לקרוא את החשבונית — צריך את קובץ ה-PDF המקורי מהמייל']);
+    if (!r.checks.lines || !r.checks.total) return done('bad', ['הסכומים בחשבונית לא הסתדרו בקריאה — אי אפשר להכניס לפיה לארון']);
+    const dup = _bsInvoiceUsed(r.invoice);
+    if (dup) return done('bad', [`חשבונית ${r.invoice} כבר נקלטה — המצברים שלה כבר בארון`]);
+    // מצברים נכנסים לארון רק לפי מה שכתוב בחשבונית
+    ent.parsed = {
+      invoice: r.invoice || '', date: r.date || '',
+      goods: r.items.filter(it => !/אריזה|אריזות/.test(it.desc || '') && !/אריזה/.test(it.sku || ''))
+        .map(it => ({ sku: it.sku, model: _bsCatFind(it.sku)?.model || _bsCleanModel(it), price: Number(it.unit) || null, qty: Number(it.qty) || 0 }))
+        .filter(l => l.qty > 0),
+    };
     const pend = _bsPending.find(p => p.id === arr.id);
     const msgs = _bsArrCompare(r, arr, pend);
-    // מצברים שבחשבונית ולא בהזמנה — נשמרים כדי להציע להכניס גם אותם לארון
-    ent.invoiceNo = r.invoice || '';
-    ent.extra = (arr.sku == null && pend && arr.take.length === (pend.lines || []).length)
-      ? r.items.filter(it => !/אריזה|אריזות/.test(it.desc || '') && !/אריזה/.test(it.sku || '') && !arr.take.some(l => String(l.sku) === String(it.sku)))
-          .map(it => ({ sku: it.sku, model: _bsCatFind(it.sku)?.model || _bsCleanModel(it), price: Number(it.unit) || null, qty: Number(it.qty) || 0 }))
-          .filter(l => l.qty > 0)
-      : [];
     done(msgs.length ? 'diff' : 'ok', msgs.length ? msgs : ['החשבונית תואמת להזמנה']);
-  } catch (e) { console.error('arrival verify', e); done('skip', ['לא הצלחנו לקרוא את החשבונית לבדיקה']); }
+  } catch (e) { console.error('arrival verify', e); done('bad', ['לא הצלחנו לקרוא את החשבונית — צריך את קובץ ה-PDF המקורי מהמייל']); }
 }
 
 function _bsArrCompare(r, arr, pend) {
@@ -2192,48 +2208,67 @@ async function bsArrGo(skip) {
   const pend = _bsPending.find(p => p.id === a.id);
   if (!pend) { closeModal('modal-bs-arrive'); return; }
   if (!_requireNet('העברה לארון')) return;
-  const bad = a.files.filter(f => f.check && f.check.status === 'diff');
-  if (bad.length && !confirm('החשבונית לא תואמת להזמנה:\n\n' + bad.flatMap(f => f.check.msgs).join('\n') + '\n\nלהכניס לארון בכל זאת?')) return;
-  // מצברים שהגיעו בחשבונית בלי שהיו בהזמנה — שואלים אם להכניס גם אותם, כדי שלא ייעלמו מהארון
-  const extraMap = new Map();
-  for (const f of a.files) for (const l of (f.extra || [])) if (!extraMap.has(String(l.sku))) extraMap.set(String(l.sku), { ln: l, inv: f.invoiceNo || '' });
-  const extras = [...extraMap.values()];
-  const addExtras = extras.length > 0 && confirm('בחשבונית יש גם מצברים שלא היו בהזמנה:\n\n' +
-    extras.map(e => `${e.ln.qty} × ${e.ln.model || e.ln.sku} (${e.ln.sku})`).join('\n') + '\n\nלהכניס גם אותם לארון?');
+  // הזמנה שנפתחה מקובץ חשבונית כבר נקראה מהחשבונית — נכנסת כמו שהיא
+  const fromInvoice = !!(pend.file || pend.fileUrl);
+  let goods = a.take.map(l => ({ ...l })), invoices = [];
+  if (!fromInvoice) {
+    if (a.files.some(f => f.check && f.check.status === 'wait')) return showToast('⏳ עוד קורא את החשבונית — רגע');
+    const parsed = a.files.map(f => f.parsed).filter(Boolean);
+    if (!parsed.length) return showToast('⚠️ מצברים נכנסים לארון רק עם חשבונית PDF של שנפ. חפש אותה במייל וצרף אותה', 8000);
+    goods = parsed.flatMap(p => p.goods.map(g => ({ ...g, inv: p.invoice })))
+      .filter(g => a.sku == null || String(g.sku) === String(a.sku));
+    if (!goods.length) return showToast(`⚠️ המצבר ${a.sku} לא מופיע בחשבונית שצירפת`, 7000);
+    invoices = [...new Set(parsed.map(p => p.invoice).filter(Boolean))];
+    const diffs = a.files.filter(f => f.parsed && f.check && f.check.status === 'diff').flatMap(f => f.check.msgs);
+    if (!confirm('לפי החשבונית ייכנסו לארון:\n\n' + goods.map(g => `${g.qty} × ${g.model || g.sku} (${g.sku})`).join('\n') +
+      (diffs.length ? '\n\nהבדלים מההזמנה:\n' + diffs.join('\n') : '') + '\n\nלהכניס לארון?')) return;
+  }
   _bsArriving = true;
   const goBtn = document.getElementById('bsa-go'), secBtn = document.getElementById('bsa-second');
   goBtn.disabled = secBtn.disabled = true;
   try {
     // קודם הקבצים: אם ההעלאה נכשלת, שום דבר לא נכנס לארון והחלון נשאר פתוח
     const uploaded = [];
-    if (a.files.length) goBtn.textContent = '⏳ מעלה חשבונית...';
-    for (const f of a.files) uploaded.push(await _bsArrUpload(f));
+    const keep = a.files.filter(f => f.parsed);
+    if (keep.length) goBtn.textContent = '⏳ מעלה חשבונית...';
+    for (const f of keep) uploaded.push(await _bsArrUpload(f));
     // מסמך הוא עד 1MB, וגם קובץ החשבונית שנקלט עם ההזמנה יושב באותו מסמך בהיסטוריה
     const chars = [...a.existing, ...uploaded].reduce((t, f) => t + (f.data ? f.data.length : 0), 0) + ((pend.file || '').length);
     if (chars > 800000) throw new Error('file-too-big');
     const arrivalFiles = [...a.existing, ...uploaded];
-    const all = pend.lines || [];
-    const take = a.take;
-    const units = a.units;
-    for (const ln of take) await _bsStockAdd(ln, pend.invoice || '', pend.note || '');
-    const extraLines = addExtras ? extras.map(e => e.ln) : [];
-    for (const e of (addExtras ? extras : [])) await _bsStockAdd(e.ln, e.inv || pend.invoice || '', pend.note || '');
-    const extraUnits = extraLines.reduce((t, l) => t + (l.qty || 0), 0);
-    const left = all.filter(l => !take.includes(l));
+    for (const g of goods) {
+      const { inv, ...ln } = g;
+      await _bsStockAdd(ln, inv || pend.invoice || '', pend.note || '');
+    }
+    const units = goods.reduce((t, l) => t + (l.qty || 0), 0);
+    // מה שהגיע יורד מההזמנה; מה שלא חויב עדיין נשאר בהמתנה
+    const left = [];
+    for (const l of pend.lines || []) {
+      const got = goods.filter(g => String(g.sku) === String(l.sku)).reduce((t, g) => t + (g.qty || 0), 0);
+      const q = (l.qty || 0) - got;
+      if (q > 0) left.push({ ...l, qty: q });
+    }
+    const arrivedInvoices = [...new Set([...(pend.arrivedInvoices || []), ...invoices])];
+    const added = goods.map(({ inv, ...ln }) => ln);
     if (left.length) {
       await _updateDoc(_docRef('battery_pending', a.id), {
         lines: left, units: left.reduce((t, l) => t + (l.qty || 0), 0), updatedAt: _serverTs(),
-        ...(arrivalFiles.length ? { arrivalFiles } : {}), ...(skip && !arrivalFiles.length ? { arrivalNoInvoice: true } : {}),
+        arrivedLines: [...(pend.arrivedLines || []), ...added], arrivedInvoices,
+        ...(arrivalFiles.length ? { arrivalFiles } : {}),
       });
-      showToast(`✅ ${units} נכנסו לארון · נשארו ${left.length} סוגים בדרך`);
+      showToast(`✅ ${units} נכנסו לארון לפי החשבונית · נשארו ${left.reduce((t, l) => t + l.qty, 0)} בהמתנה לחשבונית`, 6000);
     } else {
-      await _bsPendingClose({ ...pend, arrivalFiles, ...(skip && !arrivalFiles.length ? { arrivalNoInvoice: true } : {}) }, [...all, ...extraLines], (pend.units || units) + extraUnits);
-      showToast(`✅ ההזמנה נכנסה לארון · ${units + extraUnits} יחידות${extraUnits ? ` (מתוכן ${extraUnits} שלא היו בהזמנה)` : ''}`);
+      const allAdded = [...(pend.arrivedLines || []), ...added];
+      await _bsPendingClose({ ...pend, arrivalFiles, arrivedInvoices,
+        invoice: pend.invoice || arrivedInvoices.join(', '),
+        invoiceDate: pend.invoiceDate || (a.files.find(f => f.parsed)?.parsed.date || '') },
+        allAdded, allAdded.reduce((t, l) => t + (l.qty || 0), 0));
+      showToast(`✅ ההזמנה נכנסה לארון לפי החשבונית · ${units} יחידות`);
     }
     closeModal('modal-bs-arrive');
     _bsArr = null;
   } catch (e) {
-    showToast(e && e.message === 'file-too-big' ? 'הקבצים גדולים מדי לשמירה — צרף קובץ קטן יותר (עד כ-380KB), או המשך בלי חשבונית' : 'שגיאה: ' + (e.code || e.message), 7000);
+    showToast(e && e.message === 'file-too-big' ? 'הקובץ גדול מדי לשמירה (עד כ-380KB)' : 'שגיאה: ' + (e.code || e.message), 7000);
   } finally {
     _bsArriving = false;
     goBtn.disabled = secBtn.disabled = false;
@@ -2724,9 +2759,9 @@ window.openBsHistoryModal = openBsHistoryModal;
 function _bsInvoiceUsed(inv) {
   const v = String(inv || '').trim().toUpperCase();
   if (!v) return null;
-  return _bsDeliveries.find(d => String(d.invoice || '').trim().toUpperCase() === v)
-    || _bsPending.find(d => String(d.invoice || '').trim().toUpperCase() === v)
-    || null;
+  const has = d => String(d.invoice || '').trim().toUpperCase() === v ||
+    (d.arrivedInvoices || []).some(x => String(x).trim().toUpperCase() === v);
+  return _bsDeliveries.find(has) || _bsPending.find(has) || null;
 }
 
 function _bsRenderDeliveries() {
