@@ -684,6 +684,30 @@ module.exports = function makeMcp(deps) {
   tool("battery_orders_list", "הזמנות מצברים", "הזמנות מצברים קודמות, מהחדשה לישנה.", S({ limit: num("כמה להחזיר") }),
     async (a) => { const rows = (await all("battery_orders")).sort((x, y) => String(y.at || "").localeCompare(String(x.at || ""))); return { count: rows.length, orders: rows.slice(0, lim(a.limit, 20)) }; });
 
+  // קריאה בלבד: אילו חשבוניות ספק כבר נקלטו לארון (או מחכות בהזמנה), כדי לבדוק מול המייל מה התפספס
+  tool("battery_invoices_list", "חשבוניות מצברים שנקלטו",
+    "מחזיר את מספרי החשבוניות של ספק המצברים (SI…) שכבר נמצאים במערכת: בהיסטוריית ההגעות, בהזמנות שמחכות, וברכישות לארון. חשבונית שלא מופיעה כאן לא נקלטה, והמצברים שלה לא בארון.",
+    S({}),
+    async () => {
+      const [del, pend, pur] = await Promise.all([all("battery_deliveries"), all("battery_pending"), all("battery_purchases")]);
+      const map = new Map();
+      const put = (inv, where, at) => {
+        for (const v of String(inv || "").split(/[,\s]+/)) {
+          const k = v.trim().toUpperCase();
+          if (!/^SI\d{6,}$/.test(k)) continue;
+          const e = map.get(k) || { invoice: k, where: [], at: "" };
+          if (!e.where.includes(where)) e.where.push(where);
+          if (at && (!e.at || String(at) > e.at)) e.at = String(at);
+          map.set(k, e);
+        }
+      };
+      for (const d of del) { put(d.invoice, "arrived", d.at); (d.arrivedInvoices || []).forEach((x) => put(x, "arrived", d.at)); }
+      for (const p of pend) { put(p.invoice, "waiting", p.at); (p.arrivedInvoices || []).forEach((x) => put(x, "partly-arrived", p.at)); }
+      for (const r of pur) put(r.invoice, "in-cabinet", r.at);
+      const rows = [...map.values()].sort((a, b) => b.at.localeCompare(a.at));
+      return { count: rows.length, invoices: rows };
+    });
+
   /* ── בדיקות טעינה ומשימות טעינה ── */
   function checkRows(a) {
     const P = (s) => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
