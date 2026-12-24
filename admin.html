@@ -323,9 +323,12 @@
             <button class="btn btn-black" onclick="showTab('addcar')">+ הוסף רכב</button>
           </div>
         </div>
-        <div style="display:flex;justify-content:center;margin-bottom:16px">
-          <select id="invBrandFilter" onchange="renderInventory()" style="width:7cm;max-width:100%">
+        <div style="display:flex;justify-content:center;gap:8px;margin-bottom:16px;flex-wrap:wrap">
+          <select id="invBrandFilter" onchange="document.getElementById('invModelFilter').value='';renderInventory()" style="width:7cm;max-width:100%">
             <option value="">כל היצרנים</option>
+          </select>
+          <select id="invModelFilter" onchange="renderInventory()" style="width:7cm;max-width:100%">
+            <option value="">כל הדגמים</option>
           </select>
         </div>
         <div id="inventoryList"></div>
@@ -2627,7 +2630,20 @@
       }).join('');
     }
     const filterBrand=sel?sel.value:'';
-    const list=filterBrand?cars.filter(c=>c.brand===filterBrand):cars.slice();
+    // מילוי דרופדאון דגמים לפי היצרן שנבחר
+    const msel=document.getElementById('invModelFilter');
+    if(msel){
+      const pool=filterBrand?cars.filter(c=>c.brand===filterBrand):cars;
+      const models=[...new Set(pool.map(c=>c.model).filter(Boolean))].sort((a,b)=>(a||'').localeCompare(b||'','he'));
+      const mcur=msel.value;
+      msel.innerHTML='<option value="">כל הדגמים</option>'+models.map(m=>{
+        const n=pool.filter(c=>c.model===m).length;
+        return '<option value="'+m.replace(/"/g,'&quot;')+'"'+(m===mcur?' selected':'')+'>'+m+' ('+n+')</option>';
+      }).join('');
+    }
+    const filterModel=msel?msel.value:'';
+    let list=filterBrand?cars.filter(c=>c.brand===filterBrand):cars.slice();
+    if(filterModel) list=list.filter(c=>c.model===filterModel);
     // כשבוחרים יצרן - ממיינים את הדגמים בסדר עולה (א׳-ב׳)
     if(filterBrand) list.sort((a,b)=>(a.model||'').localeCompare(b.model||'','he'));
     el.innerHTML=list.map(c=>{
