@@ -227,6 +227,23 @@
       #waFloat{display:none!important}
       body{padding-bottom:74px}
     }
+    /* כרטיס נייד קומפקטי (סגנון ענק הרכבים) */
+    .mcard{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.06);cursor:pointer}
+    .mcard-top{display:flex;gap:12px;padding:13px}
+    .mcard-img{position:relative;width:45%;flex-shrink:0;border-radius:12px;overflow:hidden;background:#f3f4f6;aspect-ratio:4/3}
+    .mcard-img img{width:100%;height:100%;object-fit:cover;display:block}
+    .mcard-noimg{display:flex;align-items:center;justify-content:center;height:100%;font-size:28px;color:#9aa3b0}
+    .mcard-more{position:absolute;top:8px;right:8px;background:#0d0d0d;color:#D4A017;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px}
+    .mcard-stock{position:absolute;bottom:8px;right:8px;background:#16a34a;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px}
+    .mcard-info{flex:1;min-width:0;text-align:right}
+    .mcard-name{font-size:19px;font-weight:900;line-height:1.2;color:#0d0d0d}
+    .mcard-sub{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.3}
+    .mcard-price{font-size:22px;font-weight:900;color:#a16207;margin-top:10px}
+    .mcard-mo{font-size:14px;font-weight:800;color:#a16207;margin-top:2px}
+    .mcard-actions{display:flex;gap:8px;padding:0 13px 13px}
+    .mcard-actions .ma{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:11px 4px;font-weight:800;font-size:13px;cursor:pointer;text-decoration:none;border:1px solid var(--line);background:#fff;color:#334;font-family:inherit}
+    .mcard-actions .ma.wa{background:#25D366;color:#fff;border-color:#25D366}
+    @media (max-width:768px){ .cards:not(.list-view):not(.table-view){grid-template-columns:1fr!important;gap:14px!important} }
     /* אריחי סינון: שקופים בדסקטופ (הרשת לא משתנה), כהים בנייד */
     .mtile{display:contents}
     .mt-lbl{display:none}
@@ -2205,6 +2222,36 @@ display:none !important;
       </div>`;
     }
 
+    // כרטיס נייד קומפקטי (סגנון ענק הרכבים): טקסט מימין, תמונה משמאל, 3 כפתורים מתחת
+    function mSimilar(brand){ try{ var s=document.getElementById('filterBrand'); if(s){ s.value=brand; if(typeof onBrandChange==='function') onBrandChange(); } window.scrollTo({top:220,behavior:'smooth'}); }catch(e){} }
+    function cardHtmlMobile(car){
+      const _ok = u => u && !String(u).startsWith("data:image/svg");
+      const _img = _ok(car.image) ? car.image : ((car.gallery||[]).find(_ok) || "");
+      var brand = String(car.brand||'').replace(/\s*-\s*.*/,'');
+      var fam = _modelFamily(car)||car.model||'';
+      var sub = car.subModel||'';
+      var avail = car.stockStatus==='זמין מיידי';
+      var noPrice = (Number(car.autodealerPriceNumber)||0) <= 1;
+      var waUrl = 'https://wa.me/972506110134?text='+encodeURIComponent('היי, מעוניין ב'+brand+' '+fam+(sub?(' '+sub):'')+' (0 ק״מ) שראיתי באתר אוטודילר');
+      var imgHtml = _img ? '<img src="'+cldOpt(_img,500)+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.outerHTML=\'<div class=&quot;mcard-noimg&quot;>📷</div>\'">' : '<div class="mcard-noimg">📷</div>';
+      return '<div class="mcard" onclick="openCar('+car.id+')">'
+        +'<div class="mcard-top">'
+          +'<div class="mcard-img">'+imgHtml+'<span class="mcard-more">לפרטים ›</span>'+(avail?'<span class="mcard-stock">⚡ מיידי</span>':'')+'</div>'
+          +'<div class="mcard-info">'
+            +'<div class="mcard-name">'+brand+' '+fam+'</div>'
+            +'<div class="mcard-sub">'+(sub?sub+' · ':'')+'שנת '+(car.year||'')+'</div>'
+            +'<div class="mcard-price">'+(noPrice?'צרו קשר למחיר':car.priceOnRoad)+'</div>'
+            +(noPrice?'':'<div class="mcard-mo">או '+car.lowestMonthly+' בחודש</div>')
+          +'</div>'
+        +'</div>'
+        +'<div class="mcard-actions">'
+          +'<button class="ma" onclick="event.stopPropagation();window.open(\'https://wa.me/?text=\'+encodeURIComponent(\'תראו את הרכב הזה באוטודילר 👇 https://autodealer.co.il/?car=\'+'+car.id+'),\'_blank\')">📤 שלח לחבר</button>'
+          +'<a class="ma wa" href="'+waUrl+'" target="_blank" rel="noreferrer" onclick="event.stopPropagation()">💬 וואטסאפ</a>'
+          +'<button class="ma" onclick="event.stopPropagation();mSimilar(\''+String(car.brand||'').replace(/'/g,"\\'")+'\')">🔁 דומים</button>'
+        +'</div>'
+      +'</div>';
+    }
+
     function selectGalleryImg(i){
       window._galleryIdx = i;
       document.getElementById('carImage').src = window._galleryImgs[i];
@@ -2756,7 +2803,9 @@ display:none !important;
         } else {
           el.classList.remove('table-view');
           el.classList.toggle('list-view', window._catView==='list');
-          el.innerHTML = _catSortList(data).map(cardHtml).join('');
+          var sorted=_catSortList(data);
+          var useMobile = (window.innerWidth<=768) && window._catView==='grid';
+          el.innerHTML = sorted.map(useMobile?cardHtmlMobile:cardHtml).join('');
         }
       }
       var g=document.getElementById('viewGridBtn'), l=document.getElementById('viewListBtn'), t=document.getElementById('viewTableBtn');
