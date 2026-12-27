@@ -2219,7 +2219,24 @@ display:none !important;
     }
 
     // כרטיס נייד קומפקטי (סגנון ענק הרכבים): טקסט מימין, תמונה משמאל, 3 כפתורים מתחת
-    function mSimilar(brand){ try{ var s=document.getElementById('filterBrand'); if(s){ s.value=brand; if(typeof onBrandChange==='function') onBrandChange(); } window.scrollTo({top:220,behavior:'smooth'}); }catch(e){} }
+    // רכבים דומים: אותה קטגוריה, ממוין מהמחיר הכי קרוב לכי רחוק
+    function mSimilar(id){ try{
+      var car = cars.find(function(c){return String(c.id)===String(id);}); if(!car) return;
+      var cat = (car.category||'').trim();
+      var price = Number(car.autodealerPriceNumber)||0;
+      var pool = cars.map(enrich).filter(function(c){ return String(c.id)!==String(id) && !c.hidden && (Number(c.autodealerPriceNumber)||0)>1 && (cat ? (c.category||'')===cat : true); });
+      pool.sort(function(a,b){ return Math.abs((Number(a.autodealerPriceNumber)||0)-price) - Math.abs((Number(b.autodealerPriceNumber)||0)-price); });
+      var el=document.getElementById('catalogCars'); if(!el) return;
+      window._catLast = pool;
+      el.classList.remove('table-view','list-view');
+      var useMobile=(window.innerWidth<=768);
+      var nm = (String(car.brand||'').replace(/\s*-\s*.*/,'')+' '+(_modelFamily(car)||car.model||'')).trim();
+      var banner = '<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff7e0;border:1px solid #f1d98a;border-radius:14px;padding:12px 14px;margin-bottom:6px">'
+        +'<div style="font-weight:800;color:#a16207;font-size:14px;line-height:1.4">🔁 דומים ל<b>'+nm+'</b>'+(cat?(' · '+cat):'')+' · '+pool.length+' תוצאות</div>'
+        +'<button onclick="filterCatalog()" style="flex-shrink:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-weight:800;font-size:13px;cursor:pointer">✕ הצג הכל</button></div>';
+      el.innerHTML = banner + pool.map(useMobile?cardHtmlMobile:cardHtml).join('');
+      window.scrollTo({top:220,behavior:'smooth'});
+    }catch(e){} }
     function cardHtmlMobile(car){
       const _ok = u => u && !String(u).startsWith("data:image/svg");
       const _img = _ok(car.image) ? car.image : ((car.gallery||[]).find(_ok) || "");
@@ -2243,7 +2260,7 @@ display:none !important;
         +'<div class="mcard-actions">'
           +'<button class="ma" onclick="event.stopPropagation();window.open(\'https://wa.me/?text=\'+encodeURIComponent(\'תראו את הרכב הזה באוטודילר 👇 https://autodealer.co.il/?car=\'+'+car.id+'),\'_blank\')">📤 שלח לחבר</button>'
           +'<a class="ma wa" href="'+waUrl+'" target="_blank" rel="noreferrer" onclick="event.stopPropagation()">💬 וואטסאפ</a>'
-          +'<button class="ma" onclick="event.stopPropagation();mSimilar(\''+String(car.brand||'').replace(/'/g,"\\'")+'\')">🔁 דומים</button>'
+          +'<button class="ma" onclick="event.stopPropagation();mSimilar('+car.id+')">🔁 דומים</button>'
         +'</div>'
       +'</div>';
     }
