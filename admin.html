@@ -129,6 +129,7 @@
       .sidebar{width:60px}.sidebar-logo span,.sidebar-logo small,.nav-item span{display:none}
       .main{margin-right:60px}.nav-item{justify-content:center;padding:14px}
       .stats-grid,.form-grid{grid-template-columns:1fr 1fr}
+      #waGrid{grid-template-columns:1fr!important}
     }
     @media(max-width:600px){
       /* התפריט קבוע בראש המסך, פרוס על שתי שורות (5 בכל שורה) עם שמות */
@@ -220,6 +221,7 @@
       <div class="nav-item" onclick="showTab('inventory')"><span class="nav-icon">🚗</span><span>מלאי רכבים</span></div>
       <div class="nav-item" onclick="showTab('addcar')"><span class="nav-icon">➕</span><span>הוספת רכב</span></div>
       <div class="nav-item" onclick="showTab('leads')"><span class="nav-icon">👥</span><span>לידים</span></div>
+      <div class="nav-item" onclick="showTab('wa')"><span class="nav-icon">💬</span><span>תיבת וואטסאפ</span><span id="waBadge" style="display:none;background:#25D366;color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;margin-right:auto"></span></div>
       <div class="nav-item" onclick="showTab('tasks')"><span class="nav-icon">📋</span><span>משימות</span></div>
       <div class="nav-item" onclick="showTab('pay')"><span class="nav-icon">💰</span><span>שכר</span></div>
       <div class="nav-item" onclick="showTab('ads')"><span class="nav-icon">📢</span><span>מרכז פרסום</span></div>
@@ -550,6 +552,23 @@
           <option>ירושלים</option><option>תל אביב-יפו</option><option>חיפה</option><option>ראשון לציון</option><option>פתח תקווה</option><option>אשדוד</option><option>נתניה</option><option>באר שבע</option><option>בני ברק</option><option>חולון</option><option>רמת גן</option><option>אשקלון</option><option>רחובות</option><option>בת ים</option><option>בית שמש</option><option>כפר סבא</option><option>הרצליה</option><option>חדרה</option><option>מודיעין-מכבים-רעות</option><option>נצרת</option><option>לוד</option><option>רמלה</option><option>רעננה</option><option>הוד השרון</option><option>גבעתיים</option><option>קריית אתא</option><option>נהריה</option><option>קריית גת</option><option>אילת</option><option>ראש העין</option><option>עפולה</option><option>קריית מוצקין</option><option>קריית ביאליק</option><option>קריית ים</option><option>אום אל-פחם</option><option>טבריה</option><option>נס ציונה</option><option>יבנה</option><option>אור יהודה</option><option>דימונה</option><option>טמרה</option><option>רהט</option><option>טירת כרמל</option><option>קריית שמונה</option><option>יקנעם עילית</option><option>נשר</option><option>כרמיאל</option><option>מגדל העמק</option><option>סח׳נין</option><option>באקה אל-גרביה</option><option>אופקים</option><option>נתיבות</option><option>שדרות</option><option>ערד</option><option>מעלה אדומים</option><option>ביתר עילית</option><option>מודיעין עילית</option><option>אלעד</option><option>גבעת שמואל</option><option>יהוד-מונוסון</option><option>אריאל</option><option>קלנסווה</option><option>טייבה</option><option>צפת</option><option>בית שאן</option><option>מגאר</option><option>כפר קאסם</option><option>טירה</option><option>עכו</option><option>כפר יונה</option><option>גדרה</option><option>פרדס חנה-כרכור</option><option>זכרון יעקב</option><option>קצרין</option><option>אור עקיבא</option><option>קריית מלאכי</option><option>קריית עקרון</option><option>גן יבנה</option><option>מבשרת ציון</option><option>שוהם</option>
         </datalist>
         <div id="leadsList"></div>
+      </div>
+
+      <!-- WHATSAPP INBOX -->
+      <div id="tab-wa" class="hidden">
+        <div class="section-hd">
+          <div><div class="eyebrow">וואטסאפ</div><h2>תיבת וואטסאפ 💬</h2></div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <button id="waTabWaiting" class="btn btn-sm" onclick="setWaFilter('waiting')" style="background:#0d0d0d;color:#fff">מחכים לתשובה <span id="waWaitCount"></span></button>
+            <button id="waTabAll" class="btn btn-line btn-sm" onclick="setWaFilter('all')">כל השיחות</button>
+            <button class="btn btn-line btn-sm" onclick="loadWaInbox(true)">🔄 רענן</button>
+          </div>
+        </div>
+        <div id="waEmpty" style="display:none;background:#fff;border:1px solid var(--line);border-radius:16px;padding:30px;text-align:center;color:var(--muted);line-height:1.8"></div>
+        <div id="waGrid" style="display:grid;grid-template-columns:400px 1fr;gap:16px;align-items:start">
+          <div id="waList" style="background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;max-height:72vh;overflow-y:auto"></div>
+          <div id="waConv" style="background:#fff;border:1px solid var(--line);border-radius:16px;min-height:72vh;display:flex;flex-direction:column"></div>
+        </div>
       </div>
 
       <!-- TASKS -->
@@ -1110,8 +1129,8 @@
   let leads = JSON.parse(localStorage.getItem('autodealer_leads')||'[]');
   let vouchers = JSON.parse(localStorage.getItem('autodealer_vouchers')||'[]');
 
-  const tabTitles={dashboard:'דשבורד',inventory:'מלאי רכבים',addcar:'הוספת רכב',leads:'לידים',tasks:'משימות',pay:'שכר',ads:'מרכז פרסום',mp:'מכונת מרקטפלייס',pubtrack:'מעקב פרסום',story:'סטורי יומי'};
-  const tabOrder=['dashboard','inventory','addcar','leads','tasks','pay','ads','mp','pubtrack','story'];
+  const tabTitles={dashboard:'דשבורד',inventory:'מלאי רכבים',addcar:'הוספת רכב',leads:'לידים',wa:'תיבת וואטסאפ',tasks:'משימות',pay:'שכר',ads:'מרכז פרסום',mp:'מכונת מרקטפלייס',pubtrack:'מעקב פרסום',story:'סטורי יומי'};
+  const tabOrder=['dashboard','inventory','addcar','leads','wa','tasks','pay','ads','mp','pubtrack','story'];
 
   function login(){
     if(document.getElementById('pwInput').value===PASS){
@@ -1344,12 +1363,81 @@
     if(id==='ads') renderAdsCenter();
     if(id==='mp'){ renderMP(); mpStateLoad().then(renderMP); }
     if(id==='pubtrack') renderPubTrack();
+    if(id==='wa') loadWaInbox();
     if(id==='story'){ renderStory(); if(typeof loadCarsFromSupabase==='function'){ loadCarsFromSupabase().then(function(data){ if(data&&data.length){ cars=cleanCars(data); try{localStorage.setItem(STORAGE_KEY,JSON.stringify(cars));}catch(e){} renderStory(); } }); } }
     document.querySelectorAll('[id^="tab-"]').forEach(el=>el.classList.add('hidden'));
     document.getElementById('tab-'+id).classList.remove('hidden');
     document.querySelectorAll('.nav-item').forEach((el,i)=>el.classList.toggle('active',tabOrder[i]===id));
     document.getElementById('topbarTitle').textContent=tabTitles[id]||id;
     renderAll();
+  }
+
+  // ===== תיבת וואטסאפ =====
+  window._waMsgs=[]; window._waFilter='waiting'; window._waPhone=''; window._waLeadByPhone={};
+  function _waNorm(p){ var d=String(p||'').replace(/[^0-9]/g,''); if(d.indexOf('972')===0)return d; if(d.charAt(0)==='0')return '972'+d.slice(1); if(d.length===9)return '972'+d; return d; }
+  function _waFmt(p){ var d=String(p||'').replace(/[^0-9]/g,''); if(d.indexOf('972')===0)d='0'+d.slice(3); if(d.length===10)return d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6); return d; }
+  function _waTime(ts){ try{var d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('he-IL',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});}catch(e){return'';} }
+  async function loadWaInbox(force){
+    var grid=document.getElementById('waGrid'), empty=document.getElementById('waEmpty'); if(!grid) return;
+    try{ var up=new URL(location.href).searchParams.get('phone'); if(up && !window._waPhone) window._waPhone=_waNorm(up); }catch(e){}
+    try{
+      var c=sbClient();
+      if(!c){ empty.style.display='block'; grid.style.display='none'; empty.textContent='אין חיבור ל-Supabase'; return; }
+      var r=await c.from('whatsapp_messages').select('phone,name,direction,kind,body,template,created_at').order('created_at',{ascending:false}).limit(800);
+      if(r.error){ empty.style.display='block'; grid.style.display='none';
+        empty.innerHTML='📭 עדיין אין שיחות.<br><br>צריך ליצור טבלה <b>whatsapp_messages</b> ב-Supabase, ולחבר מקור שישלח הודעות לנקודת הקצה <b>wa-bot-chat</b>.<br><span style="font-size:12px;color:var(--muted)">(פרטי ההתקנה בהודעה שקיבלת)</span>'; return; }
+      window._waMsgs=r.data||[];
+      window._waLeadByPhone={}; (leads||[]).forEach(function(l){ var k=_waNorm(l.phone); if(k) window._waLeadByPhone[k]=l; });
+      renderWaInbox();
+    }catch(e){ empty.style.display='block'; grid.style.display='none'; empty.textContent='שגיאה בטעינת השיחות'; }
+  }
+  function _waConvs(){
+    var by={}; (window._waMsgs||[]).forEach(function(m){ var k=_waNorm(m.phone); if(!k)return; if(!by[k])by[k]={phone:k,name:m.name||'',msgs:[]}; by[k].msgs.push(m); if(!by[k].name&&m.name)by[k].name=m.name; });
+    var list=Object.keys(by).map(function(k){return by[k];});
+    list.forEach(function(cv){ cv.msgs.sort(function(a,b){return new Date(a.created_at)-new Date(b.created_at);}); cv.last=cv.msgs[cv.msgs.length-1]; });
+    list.sort(function(a,b){return new Date(b.last.created_at)-new Date(a.last.created_at);});
+    return list;
+  }
+  function _waStatus(phone){ var l=window._waLeadByPhone[_waNorm(phone)]; if(!l)return{t:'לא מזוהה',c:'#6b7280',bg:'#f3f4f6'}; var s=l.status||'פתוח'; var map={'פתוח':{c:'#15803d',bg:'#dcfce7'},'פולואפ':{c:'#a16207',bg:'#fef9e7'},'נסגר':{c:'#6b7280',bg:'#f3f4f6'},'לא רלוונטי':{c:'#b91c1c',bg:'#fef2f2'}}; var m=map[s]||{c:'#15803d',bg:'#dcfce7'}; return {t:s,c:m.c,bg:m.bg,lead:l}; }
+  function setWaFilter(f){ window._waFilter=f;
+    var w=document.getElementById('waTabWaiting'), a=document.getElementById('waTabAll');
+    w.className='btn btn-sm'+(f==='waiting'?'':' btn-line'); w.style.cssText=f==='waiting'?'background:#0d0d0d;color:#fff':'';
+    a.className='btn btn-sm'+(f==='all'?'':' btn-line'); a.style.cssText=f==='all'?'background:#0d0d0d;color:#fff':'';
+    renderWaInbox();
+  }
+  function renderWaInbox(){
+    var list=_waConvs(); var grid=document.getElementById('waGrid'), empty=document.getElementById('waEmpty');
+    var waiting=list.filter(function(cv){return cv.last.direction==='in';});
+    var wc=document.getElementById('waWaitCount'); if(wc) wc.textContent='('+waiting.length+')';
+    var wb=document.getElementById('waBadge'); if(wb){ if(waiting.length){wb.style.display='';wb.textContent=waiting.length;}else wb.style.display='none'; }
+    if(!list.length){ empty.style.display='block'; grid.style.display='none'; empty.innerHTML='📭 עדיין אין שיחות ווטסאפ.<br><span style="font-size:13px;color:var(--muted)">ברגע שהבוט יתחיל לשלוח הודעות — הן יופיעו כאן.</span>'; return; }
+    empty.style.display='none'; grid.style.display='grid';
+    var show=window._waFilter==='waiting'?waiting:list;
+    document.getElementById('waList').innerHTML = show.map(function(cv){
+      var st=_waStatus(cv.phone), act=cv.phone===window._waPhone;
+      return '<div onclick="openWaConv(\''+cv.phone+'\')" style="padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;'+(act?'background:#f0fdf4':'')+'">'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-weight:800;font-size:14px">'+(cv.name||_waFmt(cv.phone))+'</div><div style="font-size:11px;color:var(--muted);white-space:nowrap">'+_waTime(cv.last.created_at)+'</div></div>'
+        +'<div style="display:flex;align-items:center;gap:6px;margin:4px 0"><span style="background:'+st.bg+';color:'+st.c+';font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px">'+st.t+'</span><span style="font-size:11px;color:var(--muted);direction:ltr">'+_waFmt(cv.phone)+'</span></div>'
+        +'<div style="font-size:12px;color:#555;line-height:1.35;max-height:34px;overflow:hidden">'+(cv.last.direction==='out'?'↩️ ':'')+String(cv.last.body||'').replace(/</g,'&lt;')+'</div></div>';
+    }).join('') || '<div style="padding:30px;text-align:center;color:var(--muted)">אין שיחות שמחכות לתשובה 🎉</div>';
+    if(!window._waPhone || !list.find(function(cv){return cv.phone===window._waPhone;})){ var f=(show[0]||list[0]); if(f){ window._waPhone=f.phone; } }
+    renderWaConv();
+  }
+  function openWaConv(phone){ window._waPhone=_waNorm(phone); try{var u=new URL(location.href);u.searchParams.set('phone',window._waPhone);history.replaceState(null,'',u);}catch(e){} renderWaInbox(); }
+  function renderWaConv(){
+    var el=document.getElementById('waConv'); if(!el)return;
+    var cv=_waConvs().find(function(c){return c.phone===window._waPhone;});
+    if(!cv){ el.innerHTML='<div style="padding:40px;text-align:center;color:var(--muted)">בחר שיחה מהרשימה</div>'; return; }
+    var st=_waStatus(cv.phone), wa='https://wa.me/'+cv.phone;
+    var header='<div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
+      +'<div><div style="font-weight:900;font-size:16px">'+(cv.name||_waFmt(cv.phone))+' <span style="background:'+st.bg+';color:'+st.c+';font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;margin-right:6px">'+st.t+'</span></div><div style="font-size:13px;color:var(--muted);direction:ltr;text-align:right">'+_waFmt(cv.phone)+'</div></div>'
+      +'<a href="'+wa+'" target="_blank" rel="noreferrer" class="btn btn-sm" style="background:#25D366;color:#fff;text-decoration:none">💬 פתח בוואטסאפ</a></div>';
+    var bubbles='<div style="flex:1;overflow-y:auto;max-height:58vh;display:flex;flex-direction:column-reverse;padding:14px 16px;gap:8px;background:#f7f7f5">'
+      + cv.msgs.slice().reverse().map(function(m){ var out=m.direction==='out'; var tm=m.template?'<span style="background:#e5e7eb;color:#555;font-size:9px;padding:1px 5px;border-radius:4px;margin-inline-start:4px">'+m.template+'</span>':'';
+        return '<div style="align-self:'+(out?'flex-start':'flex-end')+';max-width:80%;background:'+(out?'#dcf8c6':'#fff')+';border:1px solid '+(out?'#bbf0a0':'#eee')+';border-radius:14px;padding:8px 12px"><div style="font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word">'+String(m.body||'').replace(/</g,'&lt;')+'</div><div style="font-size:10px;color:#999;margin-top:3px;text-align:left">'+_waTime(m.created_at)+tm+'</div></div>';
+      }).join('')+'</div>';
+    var reply='<div style="padding:12px 16px;border-top:1px solid var(--line);background:#fff"><div style="font-size:11px;color:var(--muted);margin-bottom:6px">💬 מענה נעשה בוואטסאפ עצמו — שליחה ישירה מהמסך בשלב הבא.</div><a href="'+wa+'" target="_blank" rel="noreferrer" class="btn" style="width:100%;background:#25D366;color:#fff;text-decoration:none;text-align:center;display:block">פתח שיחה בוואטסאפ ↗</a></div>';
+    el.innerHTML=header+bubbles+reply;
   }
 
   // הורדת כל כרטיסי הסטורי כתמונות (html2canvas)
