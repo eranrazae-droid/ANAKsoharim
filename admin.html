@@ -1180,6 +1180,30 @@
     setTimeout(showHolidayPromo, 900);
   }
 
+  // ===== סנכרון חי של המלאי בין מכשירים =====
+  // טוען מחדש את הרכבים מהענן כל 15 שניות, כך שמה שמתעדכן במכשיר אחד מופיע בשני.
+  // לא מרענן בזמן עריכה (חלון עריכה פתוח / הקלדה בטופס) או מיד אחרי שמירה מקומית.
+  async function refreshCarsFromCloud(){
+    try{
+      if(sessionStorage.getItem('ad_auth')!=='1') return;
+      if(Date.now() < _localSaveMuteUntil) return; // הרגע שמרנו - לא לדרוס
+      var em=document.getElementById('editModal');
+      if(em && !em.classList.contains('hidden')) return; // חלון עריכה פתוח
+      var ae=document.activeElement;
+      if(ae && (ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT')) return; // מקליד עכשיו
+      var data=await sbLoad();
+      if(!data || !data.length) return;
+      data=cleanCars(data);
+      if(JSON.stringify(data)!==JSON.stringify(cars)){
+        cars=data;
+        try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(cars)); }catch(e){}
+        renderAll();
+        if(typeof toast==='function') toast('🔄 המלאי סונכרן מהענן');
+      }
+    }catch(e){}
+  }
+  setInterval(refreshCarsFromCloud, 15000);
+
   function showHolidayPromo(){
     return; // בוטל - אין יותר חלון קופץ של "אגרת רישוי מתנה"
   }
