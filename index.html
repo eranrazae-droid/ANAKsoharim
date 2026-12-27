@@ -2627,19 +2627,21 @@ display:none !important;
         default: return 0;
       }
     }
-    function sortCat(key){
-      var s=window._catSort||{key:'',dir:1};
-      s = (s.key===key) ? {key:key,dir:-s.dir} : {key:key,dir:1};
-      window._catSort=s;
-      var list=(window._catLast||[]).slice();
-      list.sort(function(a,b){
-        var va=_catSortVal(a,key), vb=_catSortVal(b,key), r;
+    function _catSortList(list){
+      var s=window._catSort; if(!s||!s.key) return list.slice();
+      var out=list.slice();
+      out.sort(function(a,b){
+        var va=_catSortVal(a,s.key), vb=_catSortVal(b,s.key), r;
         if(typeof va==='number'&&typeof vb==='number') r=va-vb;
         else r=String(va).localeCompare(String(vb),'he');
         return r*s.dir;
       });
-      window._catLast=list;
-      var el=document.getElementById('catalogCars'); if(el) el.innerHTML=buildCatTable(list);
+      return out;
+    }
+    function sortCat(key){
+      var s=window._catSort||{key:'',dir:1};
+      window._catSort = (s.key===key) ? {key:key,dir:-s.dir} : {key:key,dir:1};
+      var el=document.getElementById('catalogCars'); if(el) el.innerHTML=buildCatTable(_catSortList(window._catLast||[]));
     }
     function buildCatTable(list){
       if(!list||!list.length) return '<div style="text-align:center;padding:40px;color:var(--muted)">לא נמצאו רכבים</div>';
@@ -2688,7 +2690,7 @@ display:none !important;
         if(window._catView==='table'){
           el.classList.remove('list-view');
           el.classList.add('table-view');
-          el.innerHTML = buildCatTable(data);
+          el.innerHTML = buildCatTable(_catSortList(data));
         } else {
           el.classList.remove('table-view');
           el.classList.toggle('list-view', window._catView==='list');
@@ -2700,7 +2702,7 @@ display:none !important;
       if(l) l.classList.toggle('active', window._catView==='list');
       if(t) t.classList.toggle('active', window._catView==='table');
     }
-    window._catView='table'; try{ var _sv=localStorage.getItem('catView'); if(_sv) window._catView=_sv; }catch(e){}
+    window._catView='table'; window._catSort={key:'brand',dir:1}; try{ var _sv=localStorage.getItem('catView'); if(_sv) window._catView=_sv; }catch(e){}
     function onBrandChange(){ populateModels(); filterCatalog(); }
     function filterCatalog(){
       const search = (document.getElementById('searchInput')||{}).value||'';
