@@ -930,6 +930,7 @@ display:none !important;
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px">
             <button type="button" id="viewGridBtn" class="viewtoggle-btn active" onclick="setCatView('grid')">▦ כרטיסים</button>
             <button type="button" id="viewListBtn" class="viewtoggle-btn" onclick="setCatView('list')">☰ שורות</button>
+            <button type="button" id="viewTableBtn" class="viewtoggle-btn" onclick="setCatView('table')">▤ טבלה</button>
           </div>
           <div class="cards" id="catalogCars"></div>
         </div>
@@ -2218,7 +2219,7 @@ display:none !important;
       const home=document.getElementById('homeCars');
       home.innerHTML = shuffleArr(enriched).slice(0,12).map(c=>'<div style="min-width:min(330px,88vw);max-width:340px;scroll-snap-align:center;flex:0 0 auto">'+cardHtml(c)+'</div>').join('');
       startHomeCarousel();
-      document.getElementById('catalogCars').innerHTML = enriched.map(cardHtml).join(''); if(typeof setCatView==='function') setCatView(window._catView||'grid');
+      window._catLast = enriched; if(typeof setCatView==='function'){ setCatView(window._catView||'grid'); } else { document.getElementById('catalogCars').innerHTML = enriched.map(cardHtml).join(''); }
       if(typeof populateBrands==='function') populateBrands();
       if(typeof populateModels==='function') populateModels();
       if(typeof populateHeroPick==='function') populateHeroPick();
@@ -2610,13 +2611,47 @@ display:none !important;
         if(typeof filterCatalog==='function') filterCatalog();
       },80);
     }
+    function buildCatTable(list){
+      if(!list||!list.length) return '<div style="text-align:center;padding:40px;color:var(--muted)">לא נמצאו רכבים</div>';
+      var _ok=function(u){return u&&!String(u).startsWith('data:image/svg');};
+      var rows=list.map(function(c){
+        var img=_ok(c.image)?c.image:((c.gallery||[]).find(_ok)||'');
+        var name=(c.brand||'')+' '+(_modelFamily(c)||c.model||'');
+        var avail=c.stockStatus==='זמין מיידי';
+        var badge=avail?'<span style="background:#16a34a;color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap">⚡ מיידי</span>':'<span style="background:#6b7280;color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap">'+(c.stockStatus||'')+'</span>';
+        return '<tr onclick="openCar('+c.id+')" style="cursor:pointer;border-bottom:1px solid var(--line)" onmouseover="this.style.background=\'#faf8f2\'" onmouseout="this.style.background=\'\'">'
+          +'<td style="padding:8px">'+(img?'<img src="'+cldOpt(img,160)+'" referrerpolicy="no-referrer" loading="lazy" style="width:74px;height:54px;object-fit:cover;border-radius:8px;display:block">':'<div style="width:74px;height:54px;background:#f3f4f6;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px">📷</div>')+'</td>'
+          +'<td style="padding:8px;text-align:right"><div style="font-weight:900;font-size:15px;line-height:1.3">'+name+'</div><div style="font-size:12px;color:var(--muted)">'+(c.subModel||'')+(c.engine?(' · '+c.engine):'')+'</div></td>'
+          +'<td style="padding:8px;text-align:center;font-size:14px">'+(c.year||'')+'</td>'
+          +'<td style="padding:8px;text-align:center;font-size:13px;color:var(--muted);text-decoration:line-through;white-space:nowrap">'+c.catalogPrice+'</td>'
+          +'<td style="padding:8px;text-align:center;font-weight:900;color:#a16207;font-size:16px;white-space:nowrap">'+c.priceOnRoad+'</td>'
+          +'<td style="padding:8px;text-align:center;font-size:13px;color:#166534;white-space:nowrap">'+c.lowestMonthly+'<div style="font-size:10px;color:var(--muted)">לחודש</div></td>'
+          +'<td style="padding:8px;text-align:center">'+badge+'</td>'
+          +'</tr>';
+      }).join('');
+      return '<div style="overflow-x:auto;border:1px solid var(--line);border-radius:14px;-webkit-overflow-scrolling:touch"><table style="width:100%;border-collapse:collapse;background:#fff;min-width:700px">'
+        +'<thead><tr style="background:#0d0d0d;color:#fff;font-size:13px;text-align:center">'
+        +'<th style="padding:11px 8px">תמונה</th><th style="padding:11px 8px;text-align:right">רכב</th><th style="padding:11px 8px">שנה</th><th style="padding:11px 8px">מחירון</th><th style="padding:11px 8px">מחיר אוטודילר</th><th style="padding:11px 8px">החזר חודשי</th><th style="padding:11px 8px">זמינות</th>'
+        +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+    }
     function setCatView(mode){
-      window._catView = (mode==='list') ? 'list' : 'grid';
+      window._catView = (mode==='list'||mode==='table') ? mode : 'grid';
       try{ localStorage.setItem('catView', window._catView); }catch(e){}
-      var el=document.getElementById('catalogCars'); if(el) el.classList.toggle('list-view', window._catView==='list');
-      var g=document.getElementById('viewGridBtn'), l=document.getElementById('viewListBtn');
-      if(g) g.classList.toggle('active', window._catView!=='list');
+      var el=document.getElementById('catalogCars');
+      var data=window._catLast||[];
+      if(el){
+        if(window._catView==='table'){
+          el.classList.remove('list-view');
+          el.innerHTML = buildCatTable(data);
+        } else {
+          el.classList.toggle('list-view', window._catView==='list');
+          el.innerHTML = data.map(cardHtml).join('');
+        }
+      }
+      var g=document.getElementById('viewGridBtn'), l=document.getElementById('viewListBtn'), t=document.getElementById('viewTableBtn');
+      if(g) g.classList.toggle('active', window._catView==='grid');
       if(l) l.classList.toggle('active', window._catView==='list');
+      if(t) t.classList.toggle('active', window._catView==='table');
     }
     try{ var _sv=localStorage.getItem('catView'); if(_sv) window._catView=_sv; }catch(e){}
     function onBrandChange(){ populateModels(); filterCatalog(); }
@@ -2665,7 +2700,7 @@ display:none !important;
         else if(sort==='monthly-asc') list.sort((a,b)=>balloon50(a.autodealerPriceNumber)-balloon50(b.autodealerPriceNumber));
         else if(sort==='price-asc') list.sort((a,b)=>a.autodealerPriceNumber-b.autodealerPriceNumber);
         else if(anyFilter) list.sort(byName); // בסינון/קטגוריה - ברירת מחדל לפי שם א׳-ב׳
-        el.innerHTML = list.map(cardHtml).join(''); if(typeof setCatView==='function') setCatView(window._catView||'grid');
+        window._catLast = list; if(typeof setCatView==='function'){ setCatView(window._catView||'grid'); } else { el.innerHTML = list.map(cardHtml).join(''); }
       }
       updateCompareTray();
     }
