@@ -16,7 +16,7 @@ const https = require('https');
 
 const SB_URL = 'https://vwfmfjjdusirabgbkhvw.supabase.co';
 const SB_KEY = 'sb_publishable_E6Dd48mtyJyw5_6vgP2lzw_Gaj-QcAx';
-const WA_NUMBER = '972508396030'; // מספר הוואטסאפ של אוטודילר
+const WA_NUMBER = '972506110134'; // מספר הוואטסאפ של אוטודילר
 
 function httpsReq(method, url, headers, bodyObj){
   return new Promise((resolve,reject)=>{

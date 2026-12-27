@@ -105,7 +105,7 @@ exports.handler = async (event) => {
     '</style></head><body>'+
     '<div class="top"><a class="logo" href="'+SITE+'/"><span>אוטו</span>דילר</a>'+
     '<div class="cta"><a class="tel" href="tel:0508396030">📞 050-839-6030</a>'+
-    '<a class="wa" href="https://wa.me/972508396030?text='+encodeURIComponent('היי, מעוניין ברכב '+matchBrand)+'" target="_blank">💬 וואטסאפ</a></div></div>'+
+    '<a class="wa" href="https://wa.me/972506110134?text='+encodeURIComponent('היי, מעוניין ברכב '+matchBrand)+'" target="_blank">💬 וואטסאפ</a></div></div>'+
     '<div class="hero"><h1>'+esc('רכבי '+matchBrand+' חדשים 0 ק"מ במחירי דיל')+'</h1>'+
     '<p>'+esc(desc)+'</p>'+
     '<div class="bnav">'+brandsNav+'</div></div>'+
