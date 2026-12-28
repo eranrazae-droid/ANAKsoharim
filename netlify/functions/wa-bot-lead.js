@@ -13,6 +13,8 @@
 //   payment           - "מימון" / "מזומן" (financing/cash)
 //   timeline          - מתי רוצה להתקדם (למשל "השבוע", "בחודש הקרוב")
 //   source            - מקור הליד (ברירת מחדל: "בוט וואטסאפ")
+//   hot               - true אם ליד חם (מעוניין/מוכן להתקדם) → נכנס כ"🔥 ליד חם מבוט"
+//   followup_date     - תאריך פולואפ שהלקוח ביקש (למשל "2026-12-30") → סטטוס "פולואפ" + תאריך
 
 const https = require('https');
 
@@ -75,18 +77,30 @@ exports.handler = async (event) => {
 
   const financing = /מימון|financ|loan/i.test(payment);
 
+  // מצב הליד: ליד חם / פולואפ מתוזמן / רגיל
+  const isHot = truthy(p.hot) || /חם|hot/i.test(String(p.status||''));
+  const fuRaw = String(p.followup_date||p.followup||p.followup_at||'').trim();
+  let followupAt = '';
+  if (fuRaw) { const d = new Date(fuRaw); if (!isNaN(d.getTime())) followupAt = d.toISOString(); }
+
+  let action = '🤖 ליד מבוט וואטסאפ';
+  let status = 'פתוח';
+  if (isHot) { action = '🔥 ליד חם מבוט'; status = 'פתוח'; }
+  else if (followupAt) { action = '🤖 בוט — פולואפ מתוזמן'; status = 'פולואפ'; }
+
   const row = {
     name: name || 'ליד מבוט וואטסאפ',
     phone: phone,
     source: source,
-    action: '🤖 ליד מבוט וואטסאפ',
-    status: 'פתוח',
+    action: action,
+    status: status,
     interest_cars: car,
     tradein: hasTrade,
     financing: financing,
     summary: summary,
     created_at: new Date().toISOString()
   };
+  if (followupAt) row.followup_at = followupAt;
 
   const auth = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, Prefer: 'return=minimal' };
 
