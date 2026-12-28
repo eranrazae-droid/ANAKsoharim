@@ -1377,17 +1377,29 @@
   function _waNorm(p){ var d=String(p||'').replace(/[^0-9]/g,''); if(d.indexOf('972')===0)return d; if(d.charAt(0)==='0')return '972'+d.slice(1); if(d.length===9)return '972'+d; return d; }
   function _waFmt(p){ var d=String(p||'').replace(/[^0-9]/g,''); if(d.indexOf('972')===0)d='0'+d.slice(3); if(d.length===10)return d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6); return d; }
   function _waTime(ts){ try{var d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('he-IL',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});}catch(e){return'';} }
+  function _waRenderCodes(t){
+    return String(t||'').replace(/\[\[R(\d+)\]\]/g, function(_,id){
+      var c=(cars||[]).find(function(x){return String(x.id)===String(id);});
+      if(!c) return '🚗 רכב';
+      var pr=(Number(c.autodealerPriceNumber)||0)+(Number(c.licenseFee)||0);
+      return '🚗 '+String(c.brand||'').replace(/.* - /,'')+' '+(c.model||'')+(pr>1?(' — '+pr.toLocaleString('en-US')+' ₪'):'');
+    });
+  }
   async function loadWaInbox(force){
     var grid=document.getElementById('waGrid'), empty=document.getElementById('waEmpty'); if(!grid) return;
     try{ var up=new URL(location.href).searchParams.get('phone'); if(up && !window._waPhone) window._waPhone=_waNorm(up); }catch(e){}
     try{
       var c=sbClient();
       if(!c){ empty.style.display='block'; grid.style.display='none'; empty.textContent='אין חיבור ל-Supabase'; return; }
-      var r=await c.from('whatsapp_messages').select('phone,name,direction,kind,body,template,created_at').order('created_at',{ascending:false}).limit(800);
+      // קוראים את השיחות מטבלת הבוט (bot_messages): role='user' לקוח, 'assistant' בוט
+      var r=await c.from('bot_messages').select('phone,role,content,created_at').order('created_at',{ascending:false}).limit(800);
       if(r.error){ empty.style.display='block'; grid.style.display='none';
-        empty.innerHTML='📭 עדיין אין שיחות.<br><br>צריך ליצור טבלה <b>whatsapp_messages</b> ב-Supabase, ולחבר מקור שישלח הודעות לנקודת הקצה <b>wa-bot-chat</b>.<br><span style="font-size:12px;color:var(--muted)">(פרטי ההתקנה בהודעה שקיבלת)</span>'; return; }
-      window._waMsgs=r.data||[];
+        empty.innerHTML='📭 שגיאה בטעינת השיחות מטבלת <b>bot_messages</b>.<br><span style="font-size:12px;color:var(--muted)">'+(r.error.message||'')+'</span>'; return; }
       window._waLeadByPhone={}; (leads||[]).forEach(function(l){ var k=_waNorm(l.phone); if(k) window._waLeadByPhone[k]=l; });
+      window._waMsgs=(r.data||[]).map(function(m){
+        var k=_waNorm(m.phone), l=window._waLeadByPhone[k];
+        return { phone:m.phone, name:(l&&l.name)||'', direction:(m.role==='user'?'in':'out'), kind:(m.role==='user'?'customer':'bot'), body:_waRenderCodes(m.content), template:null, created_at:m.created_at };
+      });
       renderWaInbox();
     }catch(e){ empty.style.display='block'; grid.style.display='none'; empty.textContent='שגיאה בטעינת השיחות'; }
   }

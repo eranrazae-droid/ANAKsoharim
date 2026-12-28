@@ -69,11 +69,11 @@ exports.handler = async (event) => {
     return { statusCode:200, headers:H, body:JSON.stringify({ok:false, reason: closed?'window_closed':'send_failed', message: err.message||('status '+sent.status), code: err.code||sent.status }) };
   }
 
-  // שמירת ההודעה היוצאת בטבלה כדי שתופיע בתמלול
+  // שמירת ההודעה היוצאת בטבלת bot_messages כדי שתופיע בתמלול (אותה טבלה שהבוט כותב אליה)
   try {
-    await httpsReq('POST', SB_URL+'/rest/v1/whatsapp_messages',
+    await httpsReq('POST', SB_URL+'/rest/v1/bot_messages',
       { apikey: SB_KEY, Authorization: 'Bearer '+SB_KEY, Prefer:'return=minimal' },
-      { phone: phone, direction:'out', kind:'agent', body:text, to_number_id: PNID, created_at: new Date().toISOString() });
+      { phone: phone, role:'assistant', content:text, created_at: new Date().toISOString() });
   } catch(e){ /* השליחה הצליחה גם אם השמירה נכשלה */ }
 
   return { statusCode:200, headers:H, body:JSON.stringify({ok:true, id:(sj.messages&&sj.messages[0]&&sj.messages[0].id)||null}) };
