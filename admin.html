@@ -1436,8 +1436,47 @@
       + cv.msgs.slice().reverse().map(function(m){ var out=m.direction==='out'; var tm=m.template?'<span style="background:#e5e7eb;color:#555;font-size:9px;padding:1px 5px;border-radius:4px;margin-inline-start:4px">'+m.template+'</span>':'';
         return '<div style="align-self:'+(out?'flex-start':'flex-end')+';max-width:80%;background:'+(out?'#dcf8c6':'#fff')+';border:1px solid '+(out?'#bbf0a0':'#eee')+';border-radius:14px;padding:8px 12px"><div style="font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word">'+String(m.body||'').replace(/</g,'&lt;')+'</div><div style="font-size:10px;color:#999;margin-top:3px;text-align:left">'+_waTime(m.created_at)+tm+'</div></div>';
       }).join('')+'</div>';
-    var reply='<div style="padding:12px 16px;border-top:1px solid var(--line);background:#fff"><div style="font-size:11px;color:var(--muted);margin-bottom:6px">💬 מענה נעשה בוואטסאפ עצמו — שליחה ישירה מהמסך בשלב הבא.</div><a href="'+wa+'" target="_blank" rel="noreferrer" class="btn" style="width:100%;background:#25D366;color:#fff;text-decoration:none;text-align:center;display:block">פתח שיחה בוואטסאפ ↗</a></div>';
+    var lastIn=cv.msgs.filter(function(m){return m.direction==='in';}).slice(-1)[0];
+    var within24 = lastIn && (Date.now()-new Date(lastIn.created_at).getTime() < 24*3600*1000);
+    var reply;
+    if(within24){
+      reply='<div style="padding:10px 14px;border-top:1px solid var(--line);background:#fff">'
+        +'<div style="font-size:11px;color:var(--muted);margin-bottom:5px">↩️ התשובה תישלח מהמספר העסקי · Enter לשליחה, Shift+Enter שורה חדשה</div>'
+        +'<div style="display:flex;gap:8px;align-items:flex-end">'
+          +'<textarea id="waReplyBox" rows="1" oninput="this.style.height=\'auto\';this.style.height=Math.min(this.scrollHeight,120)+\'px\'" onkeydown="waReplyKey(event)" placeholder="כתוב תשובה ללקוח..." style="flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;max-height:120px"></textarea>'
+          +'<button class="btn btn-sm" onclick="waSend()" style="background:#25D366;color:#fff;white-space:nowrap">שלח ➤</button>'
+        +'</div>'
+        +'<div id="waReplyErr" style="display:none;color:#b91c1c;font-size:12px;margin-top:6px"></div>'
+        +'<div style="margin-top:6px;text-align:center"><a href="'+wa+'" target="_blank" rel="noreferrer" style="font-size:12px;color:#25D366;font-weight:700;text-decoration:none">או פתח בוואטסאפ ↗</a></div>'
+      +'</div>';
+    } else {
+      reply='<div style="padding:12px 14px;border-top:1px solid var(--line);background:#fff8c5">'
+        +'<div style="font-size:12px;color:#8a6d00;font-weight:700;margin-bottom:6px">⏳ חלון 24 השעות נסגר — אי אפשר לשלוח טקסט חופשי. פתח בוואטסאפ או התקשר.</div>'
+        +'<a href="'+wa+'" target="_blank" rel="noreferrer" class="btn" style="width:100%;background:#25D366;color:#fff;text-decoration:none;text-align:center;display:block">פתח שיחה בוואטסאפ ↗</a>'
+      +'</div>';
+    }
     el.innerHTML=header+bubbles+reply;
+  }
+  function waReplyKey(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); waSend(); } }
+  async function waSend(){
+    var box=document.getElementById('waReplyBox'); if(!box) return;
+    var text=(box.value||'').trim(); if(!text) return;
+    var phone=window._waPhone, errEl=document.getElementById('waReplyErr');
+    if(errEl){ errEl.style.display='none'; }
+    box.disabled=true;
+    try{
+      var r=await fetch('/.netlify/functions/wa-send',{method:'POST',headers:{'Content-Type':'application/json','x-bot-secret':'AUTODEALER-WA-BOT-2026'},body:JSON.stringify({phone:phone,text:text})});
+      var j=await r.json();
+      if(j.ok){
+        window._waMsgs.unshift({phone:phone,direction:'out',kind:'agent',body:text,created_at:new Date().toISOString()});
+        box.value=''; box.style.height='auto'; renderWaInbox();
+        setTimeout(function(){var b=document.getElementById('waReplyBox'); if(b) b.focus();},50);
+      } else if(errEl){
+        errEl.style.display='block';
+        errEl.textContent = j.reason==='not_configured' ? (j.message||'שליחה לא מוגדרת — הגדר WA_TOKEN ב-Netlify') : j.reason==='window_closed' ? 'חלון 24 השעות נסגר — פתח בוואטסאפ' : ('שליחה נכשלה: '+(j.message||j.reason||''));
+      }
+    }catch(e){ if(errEl){ errEl.style.display='block'; errEl.textContent='שגיאת רשת בשליחה'; } }
+    box.disabled=false; box.focus();
   }
 
   // הורדת כל כרטיסי הסטורי כתמונות (html2canvas)
