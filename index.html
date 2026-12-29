@@ -2846,6 +2846,50 @@ display:none !important;
       var cnt=document.getElementById('advCount'); if(cnt) cnt.style.display= open ? 'none' : '';
     }
     function onBrandChange(){ populateModels(); filterCatalog(); }
+    // סנכרון הסינון ל-URL כדי שאפשר לשתף קישור של תצוגה מסוננת
+    function syncFiltersToURL(){
+      try{
+        if(/[?&]car=/.test(location.search)) return; // בעמוד רכב - לא נוגעים
+        var cat=document.getElementById('catalogPage'); if(!cat||!cat.classList.contains('active')) return;
+        var g=function(id){return (document.getElementById(id)||{}).value||'';};
+        var p=new URLSearchParams();
+        if(g('searchInput'))p.set('q',g('searchInput'));
+        if(g('filterBrand'))p.set('brand',g('filterBrand'));
+        if(g('filterModel'))p.set('model',g('filterModel'));
+        if(g('filterSubModel'))p.set('sub',g('filterSubModel'));
+        if((window._selCats||[]).length)p.set('cat',window._selCats.join(','));
+        if((window._selEngines||[]).length)p.set('engine',window._selEngines.join(','));
+        if(g('filterPriceMin'))p.set('pmin',g('filterPriceMin'));
+        if(g('filterPriceMax'))p.set('pmax',g('filterPriceMax'));
+        if(g('filterMonthly'))p.set('monthly',g('filterMonthly'));
+        if(g('filterYear'))p.set('year',g('filterYear'));
+        if(g('filterSort'))p.set('sort',g('filterSort'));
+        var qs=p.toString();
+        history.replaceState(history.state||{page:'catalogPage'}, '', (qs?('?'+qs):location.pathname)+'#catalogPage');
+      }catch(e){}
+    }
+    function applyFiltersFromURL(){
+      try{
+        var p=new URLSearchParams(window._urlFilterSnap||location.search||'');
+        if(p.has('car')) return false;
+        var keys=['q','brand','model','sub','cat','engine','pmin','pmax','monthly','year','sort'];
+        if(!keys.some(function(k){return p.has(k);})) return false;
+        var s=function(id,v){var el=document.getElementById(id); if(el) el.value=(v==null?'':v);};
+        s('filterBrand',p.get('brand')); if(typeof populateModels==='function') populateModels();
+        s('filterModel',p.get('model')); if(typeof populateSubModels==='function') populateSubModels();
+        s('filterSubModel',p.get('sub'));
+        window._selEngines = p.get('engine')?p.get('engine').split(','):[]; if(typeof updateEngineBtnLabel==='function') updateEngineBtnLabel();
+        var ep=document.getElementById('filterEnginePanel'); if(ep) ep.querySelectorAll('input[type=checkbox]').forEach(function(x){x.checked=window._selEngines.includes(x.value);});
+        window._selCats = p.get('cat')?p.get('cat').split(','):[];
+        var cb=document.getElementById('filterCatBtn'), cp=document.getElementById('filterCatPanel');
+        if(cb){ var n=window._selCats.length; cb.textContent=(n===0?'כל הקטגוריות':(n===1?window._selCats[0]:(n+' קטגוריות')))+' ▾'; }
+        if(cp){ cp.querySelectorAll('input[type=checkbox]').forEach(function(x){ x.checked=window._selCats.includes(x.value); }); }
+        if(typeof populateYears==='function') populateYears(); s('filterYear',p.get('year'));
+        s('filterPriceMin',p.get('pmin')); s('filterPriceMax',p.get('pmax')); s('filterMonthly',p.get('monthly')); s('searchInput',p.get('q'));
+        s('filterSort',p.get('sort'));
+        return true;
+      }catch(e){ return false; }
+    }
     function filterCatalog(){
       const search = (document.getElementById('searchInput')||{}).value||'';
       const brand = (document.getElementById('filterBrand')||{}).value||'';
@@ -2894,6 +2938,7 @@ display:none !important;
         window._catLast = list; if(typeof setCatView==='function'){ setCatView(window._catView||'grid'); } else { el.innerHTML = list.map(cardHtml).join(''); }
       }
       updateCompareTray();
+      if(window._filtersReady) syncFiltersToURL();
     }
 
     function filterByBrand(brand){
@@ -3729,6 +3774,8 @@ display:none !important;
     renderLeads();
     previewAdminCalc();
 
+    // צילום פרמטרי ה-URL לפני ש-showPage מנקה את ה-query (לשחזור סינון/רכב משותף)
+    window._urlFilterSnap = location.search || '';
     // קישור עמוק מהפיד/מודעה: /?car=<id> - פותח את עמוד הרכב לאחר טעינת המלאי
     (function openDeepLinkCar(){
       try{
@@ -3756,6 +3803,31 @@ display:none !important;
         if(hash && hash!=='homePage' && hash!=='catalogPage' && document.getElementById(hash)) return;
         if(typeof showPage==='function') showPage('catalogPage', true);
       }catch(e){}
+    })();
+
+    // שחזור סינון מה-URL (קישור משותף של תצוגה מסוננת) - לאחר טעינת המלאי
+    (function applyURLFilters(){
+      try{
+        var p=new URLSearchParams(window._urlFilterSnap||location.search||'');
+        if(p.has('car')){ window._filtersReady=true; return; }
+        var keys=['q','brand','model','sub','cat','engine','pmin','pmax','monthly','year','sort'];
+        var has=keys.some(function(k){return p.has(k);});
+        var tries=0;
+        var iv=setInterval(function(){
+          tries++;
+          var brandReady=document.getElementById('filterBrand') && document.getElementById('filterBrand').options.length>1;
+          if(typeof cars!=='undefined' && cars.length && brandReady){
+            clearInterval(iv);
+            if(has && typeof applyFiltersFromURL==='function'){
+              if(typeof showPage==='function') showPage('catalogPage', true);
+              applyFiltersFromURL();
+              window._filtersReady=true;
+              if(typeof filterCatalog==='function') filterCatalog(); // מרנדר ומחזיר את הפרמטרים ל-URL
+            }
+            window._filtersReady=true;
+          } else if(tries>40){ clearInterval(iv); window._filtersReady=true; }
+        },200);
+      }catch(e){ window._filtersReady=true; }
     })();
   </script>
 
