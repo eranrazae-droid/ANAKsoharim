@@ -2088,16 +2088,21 @@ display:none !important;
       var t='f_auto,q_auto'+(w?(',w_'+w+',c_limit,dpr_auto'):'');
       return url.replace('/upload/','/upload/'+t+'/');
     }
-    function cleanCars(arr){ return hideRemoved(arr).map(c=>{ var o={...c,_rawBrand:c.brand,brand:heBrand(c.brand),image:(c.image&&c.image.includes('supabase.co'))?'':c.image,gallery:(c.gallery||[]).filter(g=>g&&!g.includes('supabase.co'))}; o.metaContentId=metaContentId(o); return o; }); }
+    function _mapCar(c){ var o={...c,_rawBrand:c.brand,brand:heBrand(c.brand),image:(c.image&&c.image.includes('supabase.co'))?'':c.image,gallery:(c.gallery||[]).filter(g=>g&&!g.includes('supabase.co'))}; o.metaContentId=metaContentId(o); return o; }
+    function cleanCars(arr){ return hideRemoved(arr).map(_mapCar); }
+    // רשימה מלאה לקישורים עמוקים/שיתוף: כל רכב אמיתי נפתח בקישור ישיר (גם "בתיאום עם נציג" וגם רכב שהוסתר מהקטלוג), למעט רשומות שהוסרו ידנית
+    function forLinkCars(arr){ return (arr||[]).filter(c=> !HIDDEN_IDS.includes(c.id) && !HIDDEN_MODELS.includes((c.model||'').trim())).map(_mapCar); }
+    function findCarAny(id){ return (window._allCars||[]).find(function(c){return String(c.id)===String(id);}) || (cars||[]).find(function(c){return String(c.id)===String(id);}); }
     async function initCars(){
       // Try cloud first, then localStorage, then seed data
       const fromCloud = await loadFromCloud();
       if(fromCloud && fromCloud.length > 0){
         cars = cleanCars(fromCloud);
+        window._allCars = forLinkCars(fromCloud);
         try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(cars)); }catch(e){}
       } else {
         const fromLocal = loadSharedCars();
-        if(fromLocal && fromLocal.length > 0) cars = cleanCars(fromLocal);
+        if(fromLocal && fromLocal.length > 0){ cars = cleanCars(fromLocal); window._allCars = forLinkCars(fromLocal); }
       }
       renderCars();
       // Handle deep link: #car-10
@@ -3039,7 +3044,8 @@ display:none !important;
       _setMeta('link[rel="canonical"]','href','https://autodealer.co.il/');
     }
     function openCar(id){
-      selectedCar = enrich(cars.find(c => c.id === id));
+      selectedCar = enrich(findCarAny(id));
+      if(!selectedCar){ if(typeof showPage==='function') showPage('catalogPage', true); return; }
       selectedTrack = "";
       setCarSEO(selectedCar);
       fbEvent('ViewContent', adCarParams(adCarPrice()));
@@ -3731,9 +3737,11 @@ display:none !important;
         var cid = decodeURIComponent(m[1]); var tries=0;
         var iv = setInterval(function(){
           tries++;
-          var car = (typeof cars!=='undefined') && cars.find(function(c){ return String(c.id)===String(cid); });
+          var pool = (window._allCars && window._allCars.length) ? window._allCars : ((typeof cars!=='undefined') ? cars : []);
+          var loaded = pool && pool.length;
+          var car = loaded && pool.find(function(c){ return String(c.id)===String(cid); });
           if(car){ clearInterval(iv); openCar(car.id); }
-          else if(tries>40){ clearInterval(iv); }
+          else if(tries>40){ clearInterval(iv); if(typeof showPage==='function') showPage('catalogPage', true); } // רכב לא נמצא - לפחות קטלוג, לא דף בית ריק
         }, 200);
       }catch(e){}
     })();
