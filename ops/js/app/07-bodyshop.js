@@ -2259,31 +2259,12 @@ const _MS_ZONES = [
   { name: 'הצד הימני בסוף המגרש (68–93)', min: 68, max: 93 },
 ];
 const _MS_THIRD_NAMES = _MS_ZONES.map(z => z.name);
-const _MS_ITAY_ANCHOR = 35;   // השבוע של 25.8.2026 — שבוע שבו איתי עובד
 
-let _msState = null;      // config/morning_roll — { itayWeek, itayAnchor, snoozeDay, snoozeTo }
+let _msState = null;      // config/morning_roll — { snoozeDay, snoozeTo }
 let _msToday = null;      // morning_starts/<יום> — { present, byDriver, third }
 let _msTimer = null;
 
 const _msDayKey = () => new Date(Date.now() - _MS_HOUR * 3600000).toLocaleDateString('sv-SE');
-
-// מספר השבוע בשנה — משמש לחישוב שבוע כן / שבוע לא של איתי
-function _msWeekNum(d) {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
-  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
-}
-
-/* איתי עובד שבוע כן שבוע לא, ראשון עד חמישי. בשישי הוא תמיד מגיע.
-   העוגן נשמר פעם אחת: השבוע שבו סומן שהוא עובד, ומשם זה מתחלף לבד. */
-function _msItayWorks(date) {
-  const d = date || new Date();
-  if (d.getDay() === 5) return true;                       // שישי — תמיד
-  // ברירת המחדל נקבעה לפי השבוע של 25.8.2026, שבו איתי עובד. אם המנהל
-  // לוחץ "שנה" נשמר עוגן משלו והוא גובר.
-  const anchor = (_msState && _msState.itayAnchor) || _MS_ITAY_ANCHOR;
-  return (_msWeekNum(d) - Number(anchor)) % 2 === 0;
-}
 
 // השליש של היום. שבת מחזירה null — אין הנעות.
 function _msThirdOf(date) {
@@ -2757,10 +2738,10 @@ function _msRenderRoll() {
   if (!box) return;
   const now = new Date();
   if (!_msPresent) {
-    // חלוקה מחדש באותו יום מתחילה ממי שסומן כבר היום; אחרת — כולם, פרט לאיתי בשבוע שהוא לא עובד
+    // חלוקה מחדש באותו יום מתחילה ממי שסומן כבר היום; אחרת — כל הנהגים מסומנים, והמנהל רק מאשר
     _msPresent = (_msToday && _msToday.day === _msDayKey() && Array.isArray(_msToday.present) && _msToday.present.length)
       ? _msToday.present.slice()
-      : _MS_DRIVERS.filter(d => d !== 'איתי' || _msItayWorks(now));
+      : _MS_DRIVERS.slice();
   }
   const third = _msThirdOf(now);
   const plan = _msPlanFor(_msPresent, now);
@@ -2780,10 +2761,6 @@ function _msRenderRoll() {
           <span style="font-size:13.5px;font-weight:900;color:${on && rng ? 'var(--text)' : 'var(--muted)'};direction:ltr">${on ? (rng || '—') : 'לא הגיע'}</span>
         </button>`;
       }).join('')}
-    </div>
-    <div style="margin-top:10px;font-size:12px;color:var(--muted);font-weight:700;text-align:center">
-      ${_msItayWorks(now) ? 'לפי הסבב — השבוע איתי עובד' : 'לפי הסבב — השבוע איתי לא עובד'}
-      · <a href="#" onclick="event.preventDefault();msFlipItayWeek()" style="color:#1d4ed8;font-weight:800">שנה</a>
     </div>`;
 }
 
@@ -2793,17 +2770,6 @@ function msTogglePresent(name) {
   _msRenderRoll();
 }
 window.msTogglePresent = msTogglePresent;
-
-// מתקן את הסבב של איתי: השבוע הנוכחי נשמר כעוגן וממנו מתחלף לבד
-async function msFlipItayWeek() {
-  const w = _msWeekNum(new Date());
-  const anchor = _msItayWorks(new Date()) ? w + 1 : w;
-  _msState = { ...(_msState || {}), itayAnchor: anchor };
-  try { await window._setDoc(_docRef('config', 'morning_roll'), { itayAnchor: anchor }, { merge: true }); } catch (e) {}
-  _msPresent = null;
-  _msRenderRoll();
-}
-window.msFlipItayWeek = msFlipItayWeek;
 
 async function msRollConfirm() {
   if (!_requireNet('חלוקת ההנעות')) return;
