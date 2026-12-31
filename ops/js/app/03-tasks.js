@@ -493,7 +493,9 @@ function renderTasksFromCache() {
     }
     const done = t.status === 'done';
     const card = document.createElement('div');
-    card.className = `task-card${t.color?' color-'+t.color:''}${done?' done':''}`;
+    // צבע שנשמר כקוד (#ef4444) ממיר לשם שהעיצוב מכיר — אחרת יוצא כרטיס לבן עם טקסט לבן
+    const tColor = ({ '#ef4444':'red', '#22c55e':'green', '#eab308':'yellow', '#a855f7':'purple', '#8b5cf6':'purple', '#3b82f6':'blue', '#f97316':'red', '#ec4899':'purple' })[String(t.color || '').toLowerCase()] || t.color;
+    card.className = `task-card${tColor?' color-'+tColor:''}${done?' done':''}`;
     card.dataset.id = t.id;
     if (isManager && !done) {
       card.addEventListener('click', e => { if (!e.target.closest('button')) openEditTask(t.id); });

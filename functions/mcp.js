@@ -40,7 +40,11 @@ const COL_TO_ASSIGNED = {
   "משימות בעדיפות עליונה": "כולם", "משימות ללקוחות ומוסך": "כולם", "משימות כלליות": "כולם",
 };
 const REQ_COLS = ["משימות כלליות", "חביב", "ולאדי", "רדארים", "מוסך", "רפד"];
-const TASK_COLORS = ["", "#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899"];
+// הצבעים כפי שהאפליקציה שומרת אותם (שמות, לא קודים) — אחרת הכרטיס יוצא לבן
+const TASK_COLORS = ["", "red", "green", "yellow", "purple", "blue"];
+const TASK_COLOR_ALIASES = { "#ef4444": "red", "#22c55e": "green", "#eab308": "yellow", "#a855f7": "purple", "#8b5cf6": "purple", "#3b82f6": "blue",
+  "אדום": "red", "ירוק": "green", "צהוב": "yellow", "סגול": "purple", "כחול": "blue" };
+const taskColorName = (c) => { const v = String(c || "").trim().toLowerCase(); return TASK_COLOR_ALIASES[v] || v; };
 const TD_DRIVERS = ["עופר", "גיל", "איתי"];
 const PICKUP_DRIVERS = ["עופר", "גיל", "איתי", "הילה"];
 const TOW_NAME = "גרר";
@@ -340,14 +344,14 @@ module.exports = function makeMcp(deps) {
 
   tool("task_create", "פתיחת משימה",
     `פותח משימה חדשה בלוח, בדיוק כמו "פתח משימה" באפליקציה: assignedTo "כולם", סטטוס open. אם העמודה אינה "משימות כלליות", נשלחת הודעה פנימית לבעל העמודה. כשהמשימה שייכת לרכב, כדאי להעביר plate והוא יתווסף בתחילת הכותרת. עמודות: ${TASK_COLS.join(", ")}.`,
-    S({ title: str("נוסח המשימה"), label: str("עמודה (ברירת מחדל: משימות כלליות)"), plate: PLATE, color: str("צבע הדגשה: ריק, או אחד מ-" + TASK_COLORS.filter(Boolean).join(" ")), regionCity: str("עיר, אם המשימה בשטח"), link: str("קישור (לא חובה)") }, ["title"]),
+    S({ title: str("נוסח המשימה"), label: str("עמודה (ברירת מחדל: משימות כלליות)"), plate: PLATE, color: str("צבע הדגשה: ריק, או אחד מ-" + TASK_COLORS.filter(Boolean).join(" ") + " (אדום, ירוק, צהוב, סגול, כחול)"), regionCity: str("עיר, אם המשימה בשטח"), link: str("קישור (לא חובה)") }, ["title"]),
     async (a, ctx, w) => {
       let title = String(a.title || "").trim();
       if (!title) fail("נא להזין כותרת למשימה");
       const p = digits(a.plate);
       if (p && !title.startsWith(p)) title = `${p} ${title}`;
       const label = a.label ? choose(a.label, TASK_COLS, "עמודה") : "משימות כלליות";
-      const color = a.color ? choose(a.color, TASK_COLORS, "צבע") : "";
+      const color = a.color ? choose(taskColorName(a.color), TASK_COLORS, "צבע") : "";
       const link = normLink(a.link);
       if (link === null) fail("הקישור אינו תקין");
       const city = String(a.regionCity || "").trim();
@@ -361,13 +365,13 @@ module.exports = function makeMcp(deps) {
 
   tool("task_update", "עריכת משימה",
     "מעדכן כותרת, צבע, עיר או קישור של משימה קיימת — כמו חלון העריכה באפליקציה. להעברה לעמודה אחרת יש להשתמש ב-task_move.",
-    S({ id: str("מזהה המשימה"), title: str("כותרת חדשה"), color: str("צבע"), regionCity: str("עיר"), link: str("קישור, או מחרוזת ריקה להסרה") }, ["id"]),
+    S({ id: str("מזהה המשימה"), title: str("כותרת חדשה"), color: str("צבע: ריק, או " + TASK_COLORS.filter(Boolean).join(" ")), regionCity: str("עיר"), link: str("קישור, או מחרוזת ריקה להסרה") }, ["id"]),
     async (a, ctx, w) => {
       const s = await getOne("tasks", a.id);
       if (s.data().type === "divider") fail("זה חוצץ ולא משימה");
       const patch = {};
       if (a.title !== undefined) { const t = String(a.title).trim(); if (!t) fail("נא להזין כותרת"); patch.title = t; }
-      if (a.color !== undefined) patch.color = choose(a.color, TASK_COLORS, "צבע");
+      if (a.color !== undefined) patch.color = choose(taskColorName(a.color), TASK_COLORS, "צבע");
       if (a.regionCity !== undefined) { const c = String(a.regionCity).trim(); patch.regionCity = c; patch.region = regionOfCity(c); }
       if (a.link !== undefined) { const l = normLink(a.link); if (l === null) fail("הקישור אינו תקין"); patch.link = l; }
       if (!Object.keys(patch).length) fail("לא נשלח שום שינוי");
