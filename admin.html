@@ -4345,6 +4345,14 @@
       }catch(e){}
     },30000);
   }
+  // תצוגת תמונות הרכב הנוכחי שהלקוח העלה ב"עסקת רכב דיגיטלי"
+  function _leadPhotosHTML(photos){
+    if(!photos) return '';
+    var arr; try{ arr=JSON.parse(photos); }catch(e){ arr=String(photos).split(/\s+/).filter(function(u){return /^https?:/.test(u);}); }
+    if(!Array.isArray(arr)||!arr.length) return '';
+    return '<div style="margin-top:8px"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">📷 תמונות הרכב הנוכחי:</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+
+      arr.map(function(u){return '<a href="'+u+'" target="_blank" rel="noreferrer"><img src="'+u+'" loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)"></a>';}).join('')+'</div></div>';
+  }
   function renderLeads(){
     const el=document.getElementById('leadsList');if(!el)return;
     if(!leads.length){ el.innerHTML='<div style="text-align:center;padding:40px;color:var(--muted)">אין עדיין לידים. לידים מהצ׳אט ומטופס הקופון יופיעו כאן אוטומטית.</div>'; return; }
@@ -4486,6 +4494,7 @@
                 </div>
                 <div style="font-size:12px;color:var(--muted);margin-bottom:4px">📝 תקציר שיחה:</div>
                 <textarea id="sum_${l.id}" oninput="this.style.background=this.value.trim()?'#fff8c5':'';this.style.borderColor=this.value.trim()?'#eab308':''" placeholder="מה נאמר בשיחה, מה הלקוח מחפש, הערות..." style="width:100%;min-height:56px;padding:8px 10px;font-size:13px;border-radius:10px;resize:vertical;${(l.summary||'').trim()?'background:#fff8c5;border-color:#eab308':''}">${l.summary||''}</textarea>
+                ${_leadPhotosHTML(l.photos)}
                 <div id="tpinfo_${l.id}">${l._tpHtml||''}</div>
               </div>
             </div>
