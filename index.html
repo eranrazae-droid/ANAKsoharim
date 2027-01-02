@@ -4151,8 +4151,16 @@ display:none !important;
         <div style="color:#6b7280;font-size:14px;margin-bottom:10px">מעולה! השלימו פרטים ונחזור אליכם עם הצעה אישית 👇</div>
         <input id="ddName" type="text" placeholder="שם מלא" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
         <input id="ddPhone" type="tel" inputmode="tel" placeholder="טלפון" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
-        <input id="ddKm" type="number" inputmode="numeric" placeholder="קילומטראז' של הרכב הנוכחי" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
-        <input id="ddWantCar" list="ddCarList" type="text" placeholder="איזה רכב מעניין אותך לקנות?" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
+        <input id="ddKm" type="number" inputmode="numeric" placeholder="כמה קילומטר עבר הרכב? (למשל 85,000)" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
+        <div style="font-size:13px;color:#6b7280;margin-bottom:5px">לאיזה רכב תרצו לעבור?</div>
+        <select id="ddIntent" onchange="ddIntentChange()" style="width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box;background:#fff">
+          <option value="">בחרו</option>
+          <option value="רכב חדש">רכב חדש</option>
+          <option value="רכב יד 2">רכב יד 2</option>
+          <option value="עוד לא החלטתי">עוד לא החלטתי</option>
+          <option value="רק למכור את הרכב">רק למכור את הרכב</option>
+        </select>
+        <input id="ddWantCar" list="ddCarList" type="text" placeholder="איזה דגם מעניין אותך? (לא חובה)" style="display:none;width:100%;padding:12px;font-size:16px;border:2px solid var(--line);border-radius:12px;margin-bottom:10px;box-sizing:border-box">
         <datalist id="ddCarList"></datalist>
         <label style="display:flex;align-items:center;gap:10px;padding:12px;border:2px dashed var(--line);border-radius:12px;cursor:pointer;margin-bottom:6px;color:#374151;font-size:14px">
           <span style="font-size:22px">📷</span><span>הוסיפו תמונות של הרכב הנוכחי (לא חובה)</span>
@@ -4179,7 +4187,8 @@ display:none !important;
       document.getElementById('ddThanks').style.display='none';
       document.getElementById('ddLookupMsg').textContent='';
       var pl=document.getElementById('ddPlate'); if(pl) pl.value='';
-      ['ddName','ddPhone','ddKm','ddWantCar'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+      ['ddName','ddPhone','ddKm','ddWantCar','ddIntent'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+      var wc=document.getElementById('ddWantCar'); if(wc) wc.style.display='none';
       var pv=document.getElementById('ddPhotoPreview'); if(pv) pv.innerHTML='';
       var ph=document.getElementById('ddPhotos'); if(ph) ph.value='';
       // מילוי רשימת רכבים מהמלאי להשלמה אוטומטית
@@ -4208,6 +4217,7 @@ display:none !important;
       return urls;
     }
     function closeDigitalDeal(){ var m=document.getElementById('ddModal'); if(m) m.style.display='none'; }
+    function ddIntentChange(){ var v=(document.getElementById('ddIntent')||{}).value||''; var wc=document.getElementById('ddWantCar'); if(wc) wc.style.display=(v==='רכב חדש'||v==='רכב יד 2')?'block':'none'; }
     async function ddGovFetch(plate){
       var direct='https://data.gov.il/api/3/action/datastore_search?resource_id='+DD_RES+'&q='+encodeURIComponent(plate);
       var proxy='/.netlify/functions/govproxy?resource='+encodeURIComponent(DD_RES)+'&q='+encodeURIComponent(plate);
@@ -4241,7 +4251,9 @@ display:none !important;
       if(!name){ alert('נא למלא שם'); return; }
       if(!/^0\d{1,2}-?\d{7}$/.test(phone)){ alert('נא להזין טלפון תקין'); return; }
       var km=(document.getElementById('ddKm').value||'').replace(/\D/g,'');
-      var wantCar=(document.getElementById('ddWantCar').value||'').trim();
+      var intent=(document.getElementById('ddIntent').value||'').trim();
+      var specific=(document.getElementById('ddWantCar').value||'').trim();
+      var wantCar=[intent,specific].filter(Boolean).join(' · ');
       var car=_ddCar||{};
       var btn=document.getElementById('ddSendBtn'); if(btn){ btn.textContent='📤 שולח...'; btn.disabled=true; }
       var photoUrls=await ddUploadPhotos(car.plate||phone);
